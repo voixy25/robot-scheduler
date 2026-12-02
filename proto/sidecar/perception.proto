@@ -1,0 +1,51 @@
+syntax = "proto3";
+
+package perception.v1;
+option go_package = "example.com/robot-scheduler/gen/perception/v1;perceptionv1";
+
+// Each call is side-effect free. A retry may infer the same IDs twice.
+service Detector {
+  rpc Infer(BatchRequest) returns (BatchReply);
+}
+
+message Imu {
+  // Linear acceleration in m/s² and angular velocity in rad/s.
+  float accel_x = 1;
+  float accel_y = 2;
+  float accel_z = 3;
+  float gyro_x = 4;
+  float gyro_y = 5;
+  float gyro_z = 6;
+}
+
+message Frame {
+  uint64 id = 1;
+  int64 captured_unix_nano = 2;
+  uint32 width = 3;
+  uint32 height = 4;
+  bytes gray8 = 5; // Row-major, one byte per pixel, no padding.
+  Imu imu = 6;
+}
+
+message BatchRequest {
+  repeated Frame frames = 1; // 1–32 frames. IDs are unique within each request.
+}
+
+message Detection {
+  string label = 1;
+  float score = 2;
+  // Half-open pixel coordinates in the original image.
+  uint32 x_min = 3;
+  uint32 y_min = 4;
+  uint32 x_max = 5;
+  uint32 y_max = 6;
+}
+
+message FrameResult {
+  uint64 frame_id = 1;
+  repeated Detection detections = 2;
+}
+
+message BatchReply {
+  repeated FrameResult results = 1; // Exactly one result per input frame, keyed by ID.
+}
