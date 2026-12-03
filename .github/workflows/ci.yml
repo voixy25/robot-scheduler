@@ -46,6 +46,12 @@ jobs:
           enable-cache: true
       - name: Install locked dev environment
         run: uv sync --frozen
+      # Generated bindings must come from proto/ via `make proto`; hand edits
+      # (e.g. a find-and-replace rename) corrupt the serialized descriptors.
+      - name: Generated bindings match proto/
+        run: |
+          make proto
+          git diff --exit-code -- gen/ sidecar/perception_pb2.py sidecar/perception_pb2_grpc.py
       - name: ruff
         run: uv run --frozen ruff check --output-format=github .
       - name: pytest
