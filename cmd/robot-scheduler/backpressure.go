@@ -18,11 +18,16 @@ type telemetryClient interface {
 
 // inferWithFeedback falls back to elapsed wall time when a deadline prevents
 // detector trailers from arriving. It never credits both observations.
-func inferWithFeedback(ctx context.Context, client telemetryClient, frames []*pb.Frame, observe func(*pb.Frame, *pb.FrameResult), e *engine.Engine, o options) (int, error) {
+// report, if not nil, receives every telemetry sample for display and metrics.
+func inferWithFeedback(ctx context.Context, client telemetryClient, frames []*pb.Frame, observe func(*pb.Frame, *pb.FrameResult),
+	report func(transport.Telemetry), e *engine.Engine, o options) (int, error) {
 	start := time.Now()
 	observed := false
 	n, err := client.InferObservedWithTelemetry(ctx, frames, observe, func(t transport.Telemetry) {
 		observed = true
+		if report != nil {
+			report(t)
+		}
 		if o.inferenceLimit > 0 && t.InferenceDuration > o.inferenceLimit {
 			e.RaiseMotionThreshold(o.thresholdIncrement, o.thresholdMax)
 		}

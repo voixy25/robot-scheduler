@@ -109,13 +109,19 @@ func TestCompletedPlaybackUsesCaptureTimelineForBothViews(t *testing.T) {
 	if err := d.PlaybackError(); err != nil {
 		t.Fatal(err)
 	}
-	for _, view := range []string{"", "?view=capture"} {
+	for _, tc := range []struct{ query, mode, current string }{
+		{"", "detections", `<a href="/" aria-current="page">Full + Detections</a>`},
+		{"?view=capture", "capture", `<a href="/?view=capture" aria-current="page">Raw capture</a>`},
+		{"?view=kept", "kept", `<a href="/?view=kept" aria-current="page">Kept frames only</a>`},
+		{"?view=bogus", "detections", `<a href="/" aria-current="page">Full + Detections</a>`},
+	} {
 		w := httptest.NewRecorder()
-		d.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/"+view, nil))
+		d.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost/"+tc.query, nil))
 		html := w.Body.String()
-		for _, required := range []string{`data-frame-count="3"`, "Play again", "Playback position", "/assets/player.js"} {
+		for _, required := range []string{`data-frame-count="3"`, "Play again", "Playback position", `type="module" src="/assets/player.js"`,
+			`data-view="` + tc.mode + `"`, tc.current, "Prev detection", "Next detection", "Hold last boxes", "Export video", "data-strip"} {
 			if !strings.Contains(html, required) {
-				t.Fatalf("missing playback element %q for %s", required, view)
+				t.Fatalf("missing playback element %q for %q", required, tc.query)
 			}
 		}
 	}
@@ -124,7 +130,9 @@ func TestCompletedPlaybackUsesCaptureTimelineForBothViews(t *testing.T) {
 		code int
 	}{
 		{"/playback/frames/0", 200}, {"/playback/frames/1?view=capture", 200},
-		{"/playback/frames/3", 404}, {"/playback/frames/not-a-number", 404},
+		{"/playback/frames/3", 404}, {"/playback/frames/not-a-number", 404}, {"/playback/timeline", 200},
+		{"/assets/player.js", 200}, {"/assets/player-timeline.js", 200}, {"/assets/player-draw.js", 200},
+		{"/assets/player-strip.js", 200}, {"/assets/player-export.js", 200},
 	} {
 		w := httptest.NewRecorder()
 		d.ServeHTTP(w, httptest.NewRequest("GET", "http://localhost"+tc.path, nil))

@@ -9,6 +9,7 @@ import (
 
 	"github.com/voixy25/robot-scheduler/internal/dashboard"
 	"github.com/voixy25/robot-scheduler/internal/engine"
+	"github.com/voixy25/robot-scheduler/internal/runstate"
 	"github.com/voixy25/robot-scheduler/internal/source"
 )
 
@@ -24,7 +25,7 @@ func (o options) openSource() (source.FrameSource, error) {
 	return nil, fmt.Errorf("unknown source %q", o.mode)
 }
 
-func capture(ctx context.Context, input source.FrameSource, o options, e *engine.Engine, panel *dashboard.Dashboard) (err error) {
+func capture(ctx context.Context, input source.FrameSource, o options, e *engine.Engine, panel *dashboard.Dashboard, rec *runstate.Recorder) (err error) {
 	var recorder *source.Recorder
 	if o.record != "" {
 		recorder, err = source.NewRecorder(o.record)
@@ -52,7 +53,9 @@ func capture(ctx context.Context, input source.FrameSource, o options, e *engine
 				return fmt.Errorf("save dashboard frame %d: %w", sample.Frame.Id, err)
 			}
 		}
-		e.SubmitMotionWithIMU(sample.Frame, sample.Motion, offset, len(sample.IMUWindow) > 0 || sample.MotionSource == "imu")
+		hasIMU := len(sample.IMUWindow) > 0 || sample.MotionSource == "imu"
+		rec.ObserveFrame(sample.MotionSource, sample.Motion, sample.Frame.GetImu(), len(sample.IMUWindow) > 0)
+		e.SubmitMotionWithIMU(sample.Frame, sample.Motion, offset, hasIMU)
 	}
 	return nil
 }

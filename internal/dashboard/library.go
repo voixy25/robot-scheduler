@@ -14,11 +14,22 @@ import (
 // Runner starts a scheduler run on the recording at path, replacing any run in progress.
 type Runner func(path string) error
 
+// Recording origins: phone or browser uploads, and --record sessions.
+const (
+	originUpload = "upload"
+	originRecord = "record"
+)
+
 type recording struct {
+	ID       string // form value for POST /runs; uploads use their file name
 	Name     string
+	Origin   string // originUpload or originRecord
 	SizeMB   float64
+	Size     int64
 	Uploaded time.Time
 	Current  bool
+	Runnable bool
+	path     string
 }
 
 // SetRunner lets the dashboard list stored recordings and start runs on them.
@@ -27,7 +38,17 @@ func (d *Dashboard) SetRunner(run Runner, label string) {
 	d.runner, d.runLabel = run, label
 }
 
+// recordings lists uploaded videos and --record sessions, newest first.
 func (d *Dashboard) recordings() []recording {
+	list := append(d.uploadedVideos(), d.recordedSessions()...)
+	for i := range list {
+		list[i].Runnable = d.runner != nil && list[i].path != d.recordSession
+	}
+	sort.SliceStable(list, func(i, j int) bool { return list[i].Uploaded.After(list[j].Uploaded) })
+	return list
+}
+
+func (d *Dashboard) uploadedVideos() []recording {
 	if d.uploadDir == "" {
 		return nil
 	}
@@ -44,11 +65,14 @@ func (d *Dashboard) recordings() []recording {
 		if !validRecordingName(e.Name()) {
 			continue
 		}
-		list = append(list, recording{Name: e.Name(), SizeMB: float64(info.Size()) / (1 << 20),
-			Uploaded: info.ModTime(), Current: e.Name() == d.runLabel})
+		list = append(list, newRecording(e.Name(), e.Name(), originUpload, filepath.Join(d.uploadDir, e.Name()), info, d.runLabel))
 	}
-	sort.Slice(list, func(i, j int) bool { return list[i].Uploaded.After(list[j].Uploaded) })
 	return list
+}
+
+func newRecording(id, name, origin, path string, info os.FileInfo, runLabel string) recording {
+	return recording{ID: id, Name: name, Origin: origin, Size: info.Size(), SizeMB: float64(info.Size()) / (1 << 20),
+		Uploaded: info.ModTime(), Current: name == runLabel, path: path}
 }
 
 var errUnknownRecording = errors.New("Unknown recording.")
@@ -57,16 +81,25 @@ var errUnknownRecording = errors.New("Unknown recording.")
 // Separators of either OS, NUL bytes and dot files are rejected, so a name can
 // never address anything outside the upload folder.
 func validRecordingName(name string) bool {
-	if name == "" || name[0] == '.' || strings.ContainsAny(name, "/\\\x00") ||
-		filepath.Base(name) != name || !filepath.IsLocal(name) {
+	if !plainName(name) {
 		return false
 	}
 	_, ok := videoExtensionSet[strings.ToLower(filepath.Ext(name))]
 	return ok
 }
 
+// plainName accepts a visible single path element: no separators of either
+// OS, no NUL bytes, no dot files and nothing that could leave its folder.
+func plainName(name string) bool {
+	return name != "" && name[0] != '.' && !strings.ContainsAny(name, "/\\\x00") &&
+		filepath.Base(name) == name && filepath.IsLocal(name)
+}
+
 // resolveRecording maps a submitted name to a stored file, rejecting any path component.
 func (d *Dashboard) resolveRecording(name string) (string, error) {
+	if strings.HasPrefix(name, sessionIDPrefix) {
+		return d.resolveSession(name)
+	}
 	if !validRecordingName(name) {
 		return "", errUnknownRecording
 	}

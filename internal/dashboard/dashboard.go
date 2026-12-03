@@ -9,15 +9,17 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/voixy25/robot-scheduler/internal/engine"
+	"github.com/voixy25/robot-scheduler/internal/runstate"
 )
 
 //go:embed assets/*
 var assets embed.FS
 
-var pages = template.Must(template.ParseFS(assets, "assets/*.html"))
+var pages = template.Must(template.New("dashboard").Funcs(templateFuncs).ParseFS(assets, "assets/*.html"))
 
 type Dashboard struct {
 	stats       func() engine.Stats
@@ -35,6 +37,16 @@ type Dashboard struct {
 	runner      Runner
 	runLabel    string
 
+	rec           *runstate.Recorder // nil while the --serve hub is idle
+	evaluationDir string
+	sessionDirs   []string
+	recordSession string
+	eventPeriod   time.Duration
+	streams       atomic.Int32
+	closing       chan struct{} // closed by Close: ends event streams
+	closeOnce     sync.Once
+	finished      chan struct{} // closed by Finish: wakes event streams
+
 	mu                          sync.Mutex
 	final                       *metricsView
 	lastAt                      time.Time
@@ -44,7 +56,8 @@ type Dashboard struct {
 
 func New(stats func() engine.Stats, settings func() engine.Settings, update func(engine.Settings) error) *Dashboard {
 	d := &Dashboard{stats: stats, settings: settings, update: update, mux: http.NewServeMux(),
-		captured: newFeed(), inferred: newFeed(), lastAt: time.Now()}
+		captured: newFeed(), inferred: newFeed(), lastAt: time.Now(),
+		eventPeriod: defaultEventPeriod, closing: make(chan struct{}), finished: make(chan struct{})}
 	d.mux.HandleFunc("GET /{$}", d.page)
 	d.mux.HandleFunc("GET /stats", d.metrics)
 	d.mux.HandleFunc("POST /controls", d.controls)
@@ -52,10 +65,12 @@ func New(stats func() engine.Stats, settings func() engine.Settings, update func
 	d.mux.HandleFunc("GET /capture.mjpg", d.captured.stream)
 	d.mux.HandleFunc("GET /playback.mjpg", d.playbackStream)
 	d.mux.HandleFunc("GET /playback/frames/{index}", d.playbackFrame)
+	d.mux.HandleFunc("GET /playback/timeline", d.playbackTimeline)
 	d.mux.HandleFunc("GET /record", d.recordPage)
 	d.mux.HandleFunc("POST /uploads", d.upload)
 	d.mux.HandleFunc("POST /runs", d.startRun)
 	d.mux.Handle("GET /assets/", http.FileServerFS(assets))
+	d.registerAPI()
 	return d
 }
 
@@ -81,23 +96,23 @@ func (d *Dashboard) page(w http.ResponseWriter, r *http.Request) {
 		feed = &d.captured
 	}
 	latest, _, _ := feed.state()
-	frameCount := 0
+	data := d.pageData(metrics)
+	data.Capture, data.ShowFrame = capture, !metrics.Finished || latest != nil
+	data.PlaybackView = playbackView(r.URL.Query().Get("view"))
 	if metrics.Finished && d.playback != nil && d.PlaybackError() == nil {
-		frameCount = d.playback.count()
+		data.FrameCount = d.playback.count()
 	}
-	data := struct {
-		Controls   engine.Settings
-		Metrics    metricsView
-		Capture    bool
-		ShowFrame  bool
-		FrameCount int
-		Library    bool
-		Recordings []recording
-		RunLabel   string
-		Idle       bool
-	}{d.settings(), metrics, capture, !metrics.Finished || latest != nil, frameCount,
-		d.runner != nil, d.recordings(), d.runLabel, d.runner != nil && d.runLabel == ""}
 	render(w, "page.html", data)
+}
+
+// playbackView maps the ?view= query to a session player mode.
+func playbackView(query string) string {
+	switch query {
+	case "capture", "kept":
+		return query
+	default:
+		return "detections"
+	}
 }
 
 type metricsView struct {
@@ -142,6 +157,7 @@ func (d *Dashboard) Finish(elapsed float64) {
 	d.captured.close()
 	d.inferred.close()
 	d.final = &view
+	close(d.finished)
 }
 
 func (d *Dashboard) metrics(w http.ResponseWriter, r *http.Request) {
@@ -149,7 +165,7 @@ func (d *Dashboard) metrics(w http.ResponseWriter, r *http.Request) {
 	if view.Finished && r.Header.Get("HX-Request") == "true" {
 		w.Header().Set("HX-Refresh", "true")
 	}
-	render(w, "stats.html", view)
+	render(w, "stats.html", d.statsView(view))
 }
 
 func render(w http.ResponseWriter, name string, data any) {
@@ -244,8 +260,18 @@ func (d *Dashboard) playbackFrame(w http.ResponseWriter, r *http.Request) {
 	d.playback.serveFrame(w, r, index, r.URL.Query().Get("view") == "capture")
 }
 
-// Close wakes all stream handlers, including those waiting for their first frame.
+func (d *Dashboard) playbackTimeline(w http.ResponseWriter, r *http.Request) {
+	if d.playback == nil || !d.playback.available() {
+		http.NotFound(w, r)
+		return
+	}
+	d.playback.serveTimeline(w)
+}
+
+// Close wakes all stream handlers, including those waiting for their first
+// frame, and ends live event streams so clients reconnect to the next run.
 func (d *Dashboard) Close() {
+	d.closeOnce.Do(func() { close(d.closing) })
 	if d.playback != nil {
 		d.playback.close()
 	}
