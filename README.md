@@ -4,13 +4,26 @@ A Go perception scheduler batches camera and IMU frames for a Python YOLOv8n ser
 
 ![Dashboard](./docs/dashboard.gif)
 
-## Quick Start
+## TL;DR
+
+**Option A: Docker** (needs only Docker):
 
 ```bash
 docker compose up --build
+# open http://localhost:8080
 ```
 
-Then open `http://localhost:8080`. See [Docker](#docker) below for details.
+**Option B: local** (macOS/Linux, Go 1.24+, `uv`, `curl`):
+
+```bash
+./run.sh sim                                  # fast check: bright-pixel detector, no model download
+./run.sh                                      # real YOLOv8n on 24 synthetic frames
+./run.sh yolo --web 127.0.0.1:8080            # same, dashboard kept open at http://127.0.0.1:8080
+./run.sh sim --source live --camera webcam:0  # live webcam
+make test                                     # Go race tests + Python/e2e tests
+```
+
+The first run installs locked Python deps into `.venv` and, in YOLO mode, downloads the checksummed checkpoint. The final JSON report goes to stdout. See [Quick start](#quick-start) for details and [Docker](#docker) for container details.
 
 ## Why this exists
 
