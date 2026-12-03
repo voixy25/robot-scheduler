@@ -51,6 +51,24 @@ func serveDashboard(listener net.Listener, d *dashboard.Dashboard, cancel contex
 	}
 }
 
+// configureLibrary adds evaluation artifacts and --record sessions to a dashboard.
+func configureLibrary(d *dashboard.Dashboard, o options) error {
+	if o.evaluation != "" {
+		if err := d.EnableEvaluation(o.evaluation); err != nil {
+			return err
+		}
+	}
+	if o.sessions != "" {
+		if err := d.AddSessionDir(o.sessions); err != nil {
+			return err
+		}
+	}
+	if o.record != "" {
+		return d.SetRecordSession(o.record)
+	}
+	return nil
+}
+
 // lanURLs lists dashboard URLs a phone on the local network can open.
 func lanURLs(listener net.Listener, scheme string) []string {
 	addr, ok := listener.Addr().(*net.TCPAddr)

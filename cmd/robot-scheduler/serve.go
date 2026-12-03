@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/voixy25/robot-scheduler/internal/dashboard"
 	"github.com/voixy25/robot-scheduler/internal/engine"
 	"github.com/voixy25/robot-scheduler/internal/metrics"
+	"github.com/voixy25/robot-scheduler/internal/runstate"
 	"github.com/voixy25/robot-scheduler/internal/transport"
 )
 
@@ -66,6 +68,11 @@ func (h *hub) configure(d *dashboard.Dashboard, label string) error {
 	if err := d.EnableUploads(h.o.uploads, os.Args[0]); err != nil {
 		return err
 	}
+	library := h.o
+	library.record = "" // --serve never records, so there is no session in progress.
+	if err := configureLibrary(d, library); err != nil {
+		return err
+	}
 	d.SetRunner(h.start, label)
 	return nil
 }
@@ -86,34 +93,41 @@ func (h *hub) start(path string) error {
 	}
 	h.stopRun()
 
+	o := h.o.forRecording(path)
+	h.mu.Lock()
+	o.settings = h.settings
+	h.mu.Unlock()
+	rec, err := newRunRecorder(o, h.client)
+	if err != nil {
+		return err
+	}
 	var panel *dashboard.Dashboard
 	var e *engine.Engine
+	onTelemetry := telemetrySink(h.metrics, rec)
 	infer := func(ctx context.Context, frames []*pb.Frame) (int, error) {
-		return inferWithFeedback(ctx, h.client, frames, panel.Observe, e, h.o)
+		n, err := inferWithFeedback(ctx, h.client, frames, resultSink(rec, panel.Observe), onTelemetry, e, o)
+		rec.SetLastError(err)
+		return n, err
 	}
-	cfg := h.o.engine
-	h.mu.Lock()
-	settings := h.settings
-	h.mu.Unlock()
-	cfg.BatchSize = settings.BatchSize
-	var err error
+	cfg := o.engine
+	cfg.BatchSize = o.settings.BatchSize
+	cfg.Observer = runObserver(h.metrics, rec)
+	// panel is set below, before runFile starts submitting frames.
+	cfg.Decide = func(id uint64, d engine.Decision) { panel.Decide(id, d) }
 	e, err = engine.New(cfg, infer)
 	if err != nil {
 		return err
 	}
-	if err := e.SetSettings(settings); err != nil {
+	if err := e.SetSettings(o.settings); err != nil {
 		return err
 	}
-	update := func(s engine.Settings) error {
-		if err := e.SetSettings(s); err != nil {
-			return err
-		}
+	update := settingsUpdater(e, rec, func(s engine.Settings) {
 		h.mu.Lock()
 		h.settings = s
 		h.mu.Unlock()
-		return nil
-	}
+	})
 	panel = dashboard.New(e.Stats, e.Settings, update)
+	panel.SetRecorder(rec)
 	if err := h.configure(panel, filepath.Base(path)); err != nil {
 		return err
 	}
@@ -123,6 +137,7 @@ func (h *hub) start(path string) error {
 	if h.metrics != nil {
 		h.metrics.SetSource(e.Stats)
 		h.metrics.SetSettingsSource(e.Settings)
+		h.metrics.SetRunSource(rec.Snapshot)
 	}
 	ctx, cancel := context.WithCancel(h.ctx)
 	done := make(chan struct{})
@@ -131,8 +146,30 @@ func (h *hub) start(path string) error {
 	h.current, h.cancel, h.done = panel, cancel, done
 	h.mu.Unlock()
 	old.Close()
-	go h.runFile(ctx, done, path, e, panel)
+	go h.runFile(ctx, done, o, e, panel, rec)
 	return nil
+}
+
+// forRecording returns options that replay a stored file: --record sessions
+// (.rsf files or session folders) replay as recorded, with their own IMU data;
+// videos decode as a live camera and keep any --imu stream, as before.
+func (o options) forRecording(path string) options {
+	o.frames, o.record = 0, ""
+	if isSession(path) {
+		o.mode, o.replay, o.camera, o.imu = "replay", path, "", ""
+	} else {
+		o.mode, o.camera, o.replay = "live", "file:"+path, ""
+	}
+	return o
+}
+
+// isSession reports whether path is a recorded session rather than a video.
+func isSession(path string) bool {
+	if strings.EqualFold(filepath.Ext(path), ".rsf") {
+		return true
+	}
+	info, err := os.Lstat(path)
+	return err == nil && info.IsDir()
 }
 
 // close refuses new runs and stops the current one. A request that was already
@@ -155,11 +192,9 @@ func (h *hub) stopRun() {
 	}
 }
 
-func (h *hub) runFile(ctx context.Context, done chan struct{}, path string, e *engine.Engine, panel *dashboard.Dashboard) {
+func (h *hub) runFile(ctx context.Context, done chan struct{}, o options, e *engine.Engine, panel *dashboard.Dashboard, rec *runstate.Recorder) {
 	defer close(done)
-	o := h.o
-	o.mode, o.camera, o.frames, o.record = "live", "file:"+path, 0, ""
-	name := filepath.Base(path)
+	name := filepath.Base(o.camera + o.replay)
 	input, err := o.openSource()
 	if err != nil {
 		h.logger.Error("run failed to start", "file", name, "err", err)
@@ -168,10 +203,12 @@ func (h *hub) runFile(ctx context.Context, done chan struct{}, path string, e *e
 	}
 	start := time.Now()
 	engineDone := make(chan struct{})
+	stopSampler := startSampler(rec, e.Stats)
 	go func() { defer close(engineDone); e.Run(ctx) }()
-	err = errors.Join(capture(ctx, input, o, e, panel), input.Close())
+	err = errors.Join(capture(ctx, input, o, e, panel, rec), input.Close())
 	e.Close()
 	<-engineDone
+	stopSampler()
 	panel.Finish(time.Since(start).Seconds())
 	if err != nil && ctx.Err() == nil {
 		h.logger.Error("run failed", "file", name, "err", err)

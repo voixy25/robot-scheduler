@@ -69,7 +69,7 @@ func completedFPS(completed uint64, elapsed float64) float64 {
 
 type options struct {
 	target, mode, camera, imu, replay, record, web string
-	uploads, metrics                               string
+	uploads, metrics, evaluation, sessions         string
 	keepDashboard, webLAN, webTLS, serve           bool
 	settings                                       engine.Settings
 	frames, rate                                   int
@@ -95,6 +95,8 @@ func parse(args []string, stderr io.Writer) (options, error) {
 	f.BoolVar(&o.serve, "serve", false, "keep one dashboard running and start runs on uploaded recordings from it (ignores --source)")
 	f.BoolVar(&o.webTLS, "web-tls", false, "serve the dashboard over HTTPS with a self-signed certificate (needed for live phone camera preview)")
 	f.StringVar(&o.uploads, "uploads", "uploads", "folder for phone recordings uploaded via /record (empty disables)")
+	f.StringVar(&o.evaluation, "evaluation", "evaluation", "folder with robot-eval results.csv and results.svg shown in the dashboard (empty disables)")
+	f.StringVar(&o.sessions, "sessions", "", "extra folder of --record sessions to list and replay in the dashboard (the uploads folder is always scanned)")
 	f.StringVar(&o.metrics, "metrics", "", "Prometheus listen address for GET /metrics, such as 127.0.0.1:9100 (empty disables)")
 	exitOnFinish := f.Bool("web-exit-on-finish", false, "close the dashboard when the run finishes")
 	f.IntVar(&o.frames, "frames", 0, "frame limit (default: synthetic 60, live unlimited, replay to end)")
@@ -183,27 +185,40 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		defer stopMetrics()
-		o.engine.Observer = observer
 	}
 	if o.serve {
 		return serve(ctx, o, client, stderr, logger, observer)
 	}
+	rec, err := newRunRecorder(o, client)
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	o.engine.Observer = runObserver(observer, rec)
 	var panel *dashboard.Dashboard
 	var e *engine.Engine
 	var lastError string
 	var mu sync.Mutex
+	onTelemetry := telemetrySink(observer, rec)
 	infer := func(ctx context.Context, frames []*pb.Frame) (int, error) {
-		var observe func(*pb.Frame, *pb.FrameResult)
+		var view func(*pb.Frame, *pb.FrameResult)
 		if panel != nil {
-			observe = panel.Observe
+			view = panel.Observe
 		}
-		n, err := inferWithFeedback(ctx, client, frames, observe, e, o)
+		n, err := inferWithFeedback(ctx, client, frames, resultSink(rec, view), onTelemetry, e, o)
 		if err != nil {
+			rec.SetLastError(err)
 			mu.Lock()
 			lastError = err.Error()
 			mu.Unlock()
 		}
 		return n, err
+	}
+	// panel is set before capture and the engine start, so both goroutines see it.
+	o.engine.Decide = func(id uint64, d engine.Decision) {
+		if panel != nil {
+			panel.Decide(id, d)
+		}
 	}
 	e, err = engine.New(o.engine, infer)
 	if err != nil {
@@ -217,6 +232,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	if observer != nil {
 		observer.SetSource(e.Stats)
 		observer.SetSettingsSource(e.Settings)
+		observer.SetRunSource(rec.Snapshot)
 	}
 	runCtx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
@@ -226,9 +242,15 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, err)
 			return 2
 		}
-		panel = dashboard.New(e.Stats, e.Settings, e.SetSettings)
+		panel = dashboard.New(e.Stats, e.Settings, settingsUpdater(e, rec, nil))
+		panel.SetRecorder(rec)
 		if o.webLAN {
 			panel.AllowLAN()
+		}
+		if err := configureLibrary(panel, o); err != nil {
+			listener.Close()
+			fmt.Fprintln(stderr, err)
+			return 1
 		}
 		if o.uploads != "" {
 			if err := panel.EnableUploads(o.uploads, os.Args[0]); err != nil {
@@ -256,11 +278,13 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	}
 	start := time.Now()
 	done := make(chan struct{})
+	stopSampler := startSampler(rec, e.Stats)
 	go func() { defer close(done); e.Run(runCtx) }()
-	streamErr := capture(runCtx, input, o, e, panel)
+	streamErr := capture(runCtx, input, o, e, panel, rec)
 	streamErr = errors.Join(streamErr, input.Close())
 	e.Close()
 	<-done
+	stopSampler()
 	interrupted := ctx.Err() != nil
 	elapsed := time.Since(start).Seconds()
 	if panel != nil {

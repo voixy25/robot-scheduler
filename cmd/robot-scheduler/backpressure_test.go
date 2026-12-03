@@ -40,7 +40,7 @@ func TestInferenceFeedbackDeadlineFallback(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, _ = inferWithFeedback(context.Background(), tc.client, nil, nil, e, options{inferenceLimit: time.Nanosecond, thresholdIncrement: 1, thresholdMax: 255})
+			_, _ = inferWithFeedback(context.Background(), tc.client, nil, nil, nil, e, options{inferenceLimit: time.Nanosecond, thresholdIncrement: 1, thresholdMax: 255})
 			if got := e.Settings().MotionThreshold; got != tc.want {
 				t.Fatalf("threshold = %v, want %v", got, tc.want)
 			}

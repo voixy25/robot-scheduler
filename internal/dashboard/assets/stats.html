@@ -1,25 +1,61 @@
-<div class="heading"><h2>{{if .Finished}}Final statistics{{else}}Live statistics{{end}}</h2></div>
+<div class="heading"><h2 id="stats-title">{{if .Finished}}Final statistics{{else}}Live statistics{{end}}</h2></div>
+<div class="kpis">
+<div class="kpi"><span>{{if .Finished}}Avg completed FPS{{else}}Completed FPS{{end}}</span><strong data-k="completed_fps" data-f="f1">{{printf "%.1f" .OutputFPS}}</strong></div>
+<div class="kpi" data-tone-k="latency_p95_ms" data-warn="{{.Limits.P95WarnMS}}" data-bad="{{.Limits.P95BadMS}}" data-tone="{{.P95Tone}}"><span>p95 latency</span><strong><b data-k="latency_p95_ms" data-f="f1">{{printf "%.1f" .LatencyP95MS}}</b> <small>ms</small></strong></div>
+<div class="kpi" data-tone-k="derived.overload_rate_pct" data-warn="{{.Limits.OverloadWarnPct}}" data-bad="{{.Limits.OverloadBadPct}}" data-tone="{{.DropTone}}"><span>Drop rate <small>overload <b data-k="derived.overload_rate_pct" data-f="pct1">{{printf "%.1f%%" .OverloadRatePct}}</b></small></span><strong data-k="derived.drop_rate_pct" data-f="pct1">{{printf "%.1f%%" .DropRatePct}}</strong></div>
+<div class="kpi"><span>Total detections</span><strong data-k="detections">{{.Detections}}</strong></div>
+</div>
 <div class="cards">
 <section><h3>{{if .Finished}}Average throughput{{else}}Throughput{{end}}</h3><dl>
-<dt>Input FPS</dt><dd>{{printf "%.1f" .InputFPS}}</dd>
-<dt>Completed FPS</dt><dd>{{printf "%.1f" .OutputFPS}}</dd>
-<dt>Batches</dt><dd>{{.Batches}}</dd>
-<dt>Detections</dt><dd>{{.Detections}}</dd></dl></section>
-<section><h3>Frame accounting</h3><dl>
-<dt>Submitted</dt><dd>{{.Submitted}}</dd>
-<dt>Queued</dt><dd>{{.Pending}}</dd>
-<dt>In flight</dt><dd>{{.InFlight}}</dd>
-<dt>Completed</dt><dd>{{.Completed}}</dd>
-<dt>Failed</dt><dd>{{.Failed}}</dd>
-<dt>Dropped</dt><dd>{{.Dropped}}</dd></dl></section>
+<dt>Input FPS</dt><dd data-k="input_fps" data-f="f1">{{printf "%.1f" .InputFPS}}</dd>
+<dt>Completed FPS</dt><dd data-k="completed_fps" data-f="f1">{{printf "%.1f" .OutputFPS}}</dd>
+<dt>Batches</dt><dd data-k="batches">{{.Batches}}</dd>
+<dt>Detections</dt><dd data-k="detections">{{.Detections}}</dd></dl></section>
+<section><h3>Frame accounting</h3>
+<div class="outcome-bar" aria-hidden="true">
+<i data-seg="completed" data-label="Completed" style="flex-grow:{{.Completed}}" title="Completed: {{.Completed}}"></i>
+<i data-seg="dropped_motion" data-label="Motion drops" style="flex-grow:{{.DroppedMotion}}" title="Motion drops: {{.DroppedMotion}}"></i>
+<i data-seg="dropped_overload" data-label="Overload drops" style="flex-grow:{{.DroppedOverload}}" title="Overload drops: {{.DroppedOverload}}"></i>
+<i data-seg="failed" data-label="Failed" style="flex-grow:{{.Failed}}" title="Failed: {{.Failed}}"></i></div>
+<dl>
+<dt>Submitted</dt><dd data-k="submitted">{{.Submitted}}</dd>
+<dt>Queued</dt><dd data-k="pending">{{.Pending}}</dd>
+<dt>In flight</dt><dd data-k="in_flight">{{.InFlight}}</dd>
+<dt><i class="dot completed" aria-hidden="true"></i>Completed</dt><dd data-k="completed">{{.Completed}}</dd>
+<dt><i class="dot failed" aria-hidden="true"></i>Failed</dt><dd data-k="failed">{{.Failed}}</dd>
+<dt>Dropped</dt><dd data-k="dropped">{{.Dropped}}</dd>
+<dt>Rejected</dt><dd data-k="rejected">{{.Rejected}}</dd></dl></section>
 <section><h3>Queue pressure</h3><dl>
-<dt>Peak queue</dt><dd>{{.PeakPending}}</dd>
-<dt>Motion drops</dt><dd>{{.DroppedMotion}}</dd>
-<dt>Overload drops</dt><dd>{{.DroppedOverload}}</dd>
-<dt>Canceled drops</dt><dd>{{.DroppedCanceled}}</dd>
-<dt>Forced admissions</dt><dd>{{.Forced}}</dd></dl></section>
+<dt>Peak queue</dt><dd data-k="peak_pending">{{.PeakPending}}</dd>
+<dt><i class="dot motion" aria-hidden="true"></i>Motion drops</dt><dd data-k="dropped_motion">{{.DroppedMotion}}</dd>
+<dt><i class="dot overload" aria-hidden="true"></i>Overload drops</dt><dd data-k="dropped_overload">{{.DroppedOverload}}</dd>
+<dt>Canceled drops</dt><dd data-k="dropped_canceled">{{.DroppedCanceled}}</dd>
+<dt>Forced admissions</dt><dd data-k="forced">{{.Forced}}</dd></dl></section>
 <section><h3>Latency <small>ms</small></h3><dl>
-<dt>p50</dt><dd>{{printf "%.1f" .LatencyP50MS}}</dd>
-<dt>p95</dt><dd>{{printf "%.1f" .LatencyP95MS}}</dd>
-<dt>p99</dt><dd>{{printf "%.1f" .LatencyP99MS}}</dd></dl></section>
+<dt>p50</dt><dd data-k="latency_p50_ms" data-f="f1">{{printf "%.1f" .LatencyP50MS}}</dd>
+<dt>p95</dt><dd data-k="latency_p95_ms" data-f="f1">{{printf "%.1f" .LatencyP95MS}}</dd>
+<dt>p99</dt><dd data-k="latency_p99_ms" data-f="f1">{{printf "%.1f" .LatencyP99MS}}</dd></dl></section>
+<section><h3>Errors &amp; resources</h3><dl>
+<dt>RPC retries</dt><dd data-k="retries">{{.Run.Retries}}</dd>
+<dt>Go heap</dt><dd data-k="go_heap_bytes" data-f="mib">{{mib .Run.HeapBytes}}</dd></dl>
+<p class="last-error"><span>Last error</span><code data-k="last_error" data-f="text">{{or .Run.LastError "—"}}</code></p></section>
+<section><h3>System &amp; inference</h3><dl>
+<div><dt>Inference</dt><dd data-k="telemetry.inference_ms" data-f="ms">{{if .Run.Telemetry.Samples}}{{printf "%.1f ms" .Run.Telemetry.InferenceMS}}{{else}}n/a{{end}}</dd></div>
+<div data-opt="telemetry.cpu_temperature_c" data-name="CPU temp" {{if not .Run.Telemetry.CPUTemperatureC}}hidden{{end}}><dt>CPU temp</dt><dd data-k="telemetry.cpu_temperature_c" data-f="c">{{opt .Run.Telemetry.CPUTemperatureC "%.1f °C"}}</dd></div>
+<div data-opt="telemetry.gpu_temperature_c" data-name="GPU temp" {{if not .Run.Telemetry.GPUTemperatureC}}hidden{{end}}><dt>GPU temp</dt><dd data-k="telemetry.gpu_temperature_c" data-f="c">{{opt .Run.Telemetry.GPUTemperatureC "%.1f °C"}}</dd></div>
+<div data-opt="telemetry.cpu_load" data-name="CPU load" {{if not .Run.Telemetry.CPULoad}}hidden{{end}}><dt>CPU load</dt><dd data-k="telemetry.cpu_load" data-f="pct">{{pct .Run.Telemetry.CPULoad}}</dd></div>
+<div data-opt="telemetry.gpu_load" data-name="GPU load" {{if not .Run.Telemetry.GPULoad}}hidden{{end}}><dt>GPU load</dt><dd data-k="telemetry.gpu_load" data-f="pct">{{pct .Run.Telemetry.GPULoad}}</dd></div>
+<div><dt>Reports</dt><dd data-k="telemetry.samples">{{.Run.Telemetry.Samples}}</dd></div></dl>
+{{$gaps := sensorGaps .Run.Telemetry}}<p class="card-note" data-sensor-note {{if not $gaps}}hidden{{end}}>{{$gaps}}</p></section>
+<section><h3>IMU &amp; motion</h3><dl>
+<div><dt>Motion source</dt><dd data-k="motion.source" data-f="text">{{or .Run.Motion.Source "—"}}</dd></div>
+<div data-imu {{if not (imuActive .Run.Motion)}}hidden{{end}}><dt>Gyro <small>rad/s</small></dt><dd data-k="motion.gyro_radps" data-f="vec">{{vec .Run.Motion.GyroRadPS .Run.Motion.HasIMU}}</dd>
+<dt>Accel <small>m/s²</small></dt><dd data-k="motion.accel_mps2" data-f="vec">{{vec .Run.Motion.AccelMPS2 .Run.Motion.HasIMU}}</dd></div>
+<div><dt>Threshold set</dt><dd data-k="motion_threshold.configured" data-f="num">{{.Threshold.Configured}}</dd></div>
+<div><dt>Threshold enforced</dt><dd data-k="motion_threshold.effective" data-f="num">{{.Threshold.Effective}}</dd></div></dl>
+<p class="card-note" data-no-imu {{if imuActive .Run.Motion}}hidden{{end}}>IMU not connected</p>
+<p class="status-warning" data-raised {{if not .Threshold.Raised}}hidden{{end}}><span aria-hidden="true">▲</span> Raised by backpressure: slow inference is shedding more low-motion frames.</p></section>
+<section class="labels"><h3>Detection totals <small>run</small></h3>
+<table><thead><tr><th scope="col">Label</th><th scope="col">Count</th></tr></thead>
+<tbody data-labels>{{$top := topCount .Run.Labels}}{{range .Run.Labels}}<tr style="--share:{{share .Count $top}}"><td>{{.Label}}</td><td>{{.Count}}</td></tr>{{else}}<tr><td colspan="2">No detections yet.</td></tr>{{end}}</tbody></table></section>
 </div>

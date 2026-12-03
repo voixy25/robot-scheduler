@@ -5,47 +5,113 @@
 <title>Robot Scheduler</title>
 <link rel="stylesheet" href="/assets/dashboard.css">
 <script src="/assets/htmx.min.js" defer></script>
-</head><body>
-<header><div class="wrap"><span class="mark" aria-hidden="true"></span><h1>Robot Scheduler</h1>{{if .Metrics.Finished}}<strong>Run complete</strong>{{end}}<a href="/record">Phone recorder</a></div></header>
+<script src="/assets/live.js" defer></script>
+<script src="/assets/ui.js" defer></script>
+</head><body data-state="{{.State}}" data-run-label="{{.RunLabel}}">
+<header class="topbar"><div class="wrap"><span class="mark" aria-hidden="true"></span><h1>Robot Scheduler</h1>
+<span class="live" data-live="{{if .Metrics.Finished}}final{{else}}connecting{{end}}" role="status">{{if .Metrics.Finished}}Run complete{{else}}Connecting…{{end}}</span>
+<nav class="jump" aria-label="Jump to section"><a href="#playback">{{if .FrameCount}}Playback{{else}}Camera{{end}}</a><a href="#stats">Stats</a><a href="#trends">Trends</a>{{if .Library}}<a href="#recordings">Recordings</a>{{end}}</nav>
+<a class="topbar-cta" href="/record">Phone recorder</a></div></header>
 <main class="wrap">
-<section class="camera" {{if .FrameCount}}id="player" data-frame-count="{{.FrameCount}}" data-view="{{if .Capture}}capture{{else}}detections{{end}}"{{end}}><div class="heading"><h2>{{if .FrameCount}}Session playback{{else}}Camera{{end}}{{if .RunLabel}} <small>{{.RunLabel}}</small>{{end}}</h2>
-<nav aria-label="Select camera feed">
+<section class="camera" {{if .FrameCount}}id="player" data-frame-count="{{.FrameCount}}" data-view="{{.PlaybackView}}"{{end}}><div class="heading"><h2 id="playback">{{if .FrameCount}}Session playback{{else}}Camera{{end}}{{if .RunLabel}} <small>{{.RunLabel}}</small>{{end}}</h2>
+{{if .FrameCount}}<nav class="segmented" aria-label="Select playback mode">
+<a href="/?view=capture" {{if eq .PlaybackView "capture"}}aria-current="page"{{end}}>Raw capture</a>
+<a href="/" {{if eq .PlaybackView "detections"}}aria-current="page"{{end}}>Full + Detections</a>
+<a href="/?view=kept" {{if eq .PlaybackView "kept"}}aria-current="page"{{end}}>Kept frames only</a>
+</nav>{{else}}<nav class="segmented" aria-label="Select camera feed">
 <a href="/" {{if not .Capture}}aria-current="page"{{end}}>Detections</a>
 <a href="/?view=capture" {{if .Capture}}aria-current="page"{{end}}>Raw capture</a>
-</nav></div>
+</nav>{{end}}</div>
 {{if .FrameCount}}
-<div class="monitor"><canvas hidden role="img" aria-label="Recorded camera playback"></canvas>
-<noscript><img src="/playback.mjpg{{if .Capture}}?view=capture{{end}}" alt="Recorded camera frames"></noscript></div>
+<div class="monitor player-frame"><canvas hidden role="img" aria-label="Recorded camera playback"></canvas>
+<span class="frame-counter" data-position aria-live="off"></span>
+<noscript><img src="/playback.mjpg{{if eq .PlaybackView "capture"}}?view=capture{{end}}" alt="Recorded camera frames"></noscript></div>
 <div class="player-tools" hidden>
-<button type="button" data-action="toggle">Pause</button>
-<button type="button" data-action="restart">Play again</button>
-<input aria-label="Playback position" type="range" min="1" value="1" step="1">
-<span data-position></span></div>
+<div class="scrubber"><input aria-label="Playback position" aria-keyshortcuts="ArrowLeft ArrowRight" type="range" min="1" value="1" step="1"><canvas data-strip aria-hidden="true"></canvas></div>
+<div class="transport">
+<div class="transport-main">
+<button type="button" class="ghost" data-action="prev-detection" aria-keyshortcuts="Shift+ArrowLeft" title="Previous frame with detections (Shift+←)"><span aria-hidden="true">‹</span> Prev detection</button>
+<button type="button" data-action="toggle" aria-keyshortcuts="Space" title="Play or pause (Space)">Pause</button>
+<button type="button" class="ghost" data-action="next-detection" aria-keyshortcuts="Shift+ArrowRight" title="Next frame with detections (Shift+→)">Next detection <span aria-hidden="true">›</span></button>
+<button type="button" class="ghost" data-action="restart">Play again</button></div>
+<div class="transport-aux">
+<label class="check" data-only="detections"><input type="checkbox" data-option="hold" checked> Hold last boxes</label>
+<label data-only="kept">Timing <select data-option="timing"><option value="effective">Effective FPS</option><option value="original">Original timing</option></select></label>
+<button type="button" class="ghost" data-action="export">Export video</button></div></div></div>
+<div class="player-options" hidden>
+<span class="legend" data-only="detections"><i class="completed"></i>Completed <i class="motion"></i>Dropped: motion <i class="overload"></i>Dropped: overload <i class="other"></i>Other</span>
+<span data-export-status role="status"></span>
+<span class="kbd-hint" aria-hidden="true"><kbd>Space</kbd> · <kbd>←</kbd>/<kbd>→</kbd> frame · <kbd>Shift</kbd> detection · <kbd>1</kbd>–<kbd>3</kbd> mode</span>
+</div>
 <p class="result" data-result></p>
-<script src="/assets/player.js" defer></script>
+<script type="module" src="/assets/player.js"></script>
 {{else if .Idle}}<div class="monitor"><p>No run yet. Record a clip on your phone, or pick a recording below.</p></div>
 {{else}}<div class="monitor">{{if .ShowFrame}}<img src="{{if .Capture}}/capture.mjpg{{else}}/stream.mjpg{{end}}" alt="{{if .Capture}}Live grayscale camera feed{{else}}Inference results with bounding boxes{{end}}">{{else}}<p>No frame available.</p>{{end}}</div>{{end}}</section>
-<section class="controls"><div class="heading"><h2>Runtime controls</h2></div>
+<section class="controls"><div class="heading"><h2>Runtime controls</h2>{{if .Metrics.Finished}}<span class="lock-note"><span aria-hidden="true">●</span> Controls locked — run finished</span>{{end}}</div>
 <form action="/controls" method="post" hx-post="/controls" hx-target="#feedback">
+{{if .Metrics.Finished}}<p class="hint">The engine has stopped. {{if .CanRun}}Start another run from Recordings below.{{else}}Restart robot-scheduler to run again.{{end}}</p>{{else}}<p class="hint">These four apply to the running engine immediately.</p>{{end}}
 <fieldset {{if .Metrics.Finished}}disabled{{end}}>
 <label for="delay">Artificial delay <span>ms / batch</span></label>
 <input id="delay" type="number" min="0" name="artificial_delay_ms" value="{{.Controls.ArtificialDelayMS}}" required>
 <label for="threshold">Motion threshold</label>
-<input id="threshold" type="number" min="0" step="any" name="motion_threshold" value="{{.Controls.MotionThreshold}}" required>
+<input id="threshold" type="number" min="0" step="any" name="motion_threshold" value="{{.Controls.MotionThreshold}}" required aria-describedby="threshold-note">
+<small id="threshold-note" class="field-note" data-raised {{if not .Threshold.Raised}}hidden{{end}}><span aria-hidden="true">▲</span> Backpressure is enforcing <span data-k="motion_threshold.effective" data-f="num">{{.Threshold.Effective}}</span>.</small>
 <label for="drop">Max drop interval <span>ms</span></label>
 <input id="drop" type="number" min="0" name="max_drop_interval_ms" value="{{.Controls.MaxDropIntervalMS}}" required>
 <label for="batch">Batch size <span>frames</span></label>
 <input id="batch" type="number" min="1" max="32" name="batch_size" value="{{.Controls.BatchSize}}" required>
 <button type="submit">Apply settings</button></fieldset><output id="feedback" aria-live="polite"></output>
-</form></section>
-<section class="metrics" aria-label="Statistics" {{if not .Metrics.Finished}}hx-get="/stats" hx-trigger="every 1s" hx-swap="innerHTML"{{end}}>
-{{template "stats.html" .Metrics}}
+</form>
+{{if .HasRun}}<details class="launch"><summary>Launch settings <small>CLI only</small><span class="summary-meta">{{.Run.Mode}} · {{.Run.RateFPS}} fps</span></summary>
+<p class="hint">Set by command-line flags when the run started. Restart robot-scheduler to change them.</p>
+<dl>
+<dt>Source <small>--source</small></dt><dd>{{.Run.Mode}}</dd>
+<dt>Camera / file</dt><dd title="{{.Run.Source}}">{{.Run.Source}}</dd>
+<dt>Rate <small>--rate</small></dt><dd>{{.Run.RateFPS}} fps</dd>
+<dt>Frames <small>--frames</small></dt><dd>{{limit .Run.FrameLimit}}</dd>
+<dt>IMU <small>--imu</small></dt><dd title="{{or .Run.IMU "none"}}">{{or .Run.IMU "none"}}</dd>
+<dt>Gyro low / high</dt><dd>{{.Run.GyroLowThreshold}} / {{.Run.GyroHighThreshold}} rad/s</dd>
+<dt>Inference limit</dt><dd>{{if .Run.InferenceLimitMS}}{{.Run.InferenceLimitMS}} ms{{else}}off{{end}}</dd>
+<dt>Threshold step / max</dt><dd>{{.Run.ThresholdStep}} / {{.Run.ThresholdMax}}</dd>
+<dt>Queue / workers</dt><dd>{{.Run.QueueSize}} / {{.Run.Workers}}</dd>
+<dt>Batch wait</dt><dd>{{.Run.BatchWaitMS}} ms</dd>
+<dt>RPC timeout × attempts</dt><dd>{{.Run.TimeoutMS}} ms × {{.Run.Attempts}}</dd>
+<dt>Detector</dt><dd title="{{.Run.Detector}}">{{.Run.Detector}}</dd>
+{{if .Run.Record}}<dt>Recording to <small>--record</small></dt><dd title="{{.Run.Record}}">{{.Run.Record}}</dd>{{end}}
+</dl></details>{{end}}</section>
+<section class="metrics" id="stats" aria-labelledby="stats-title">
+{{template "stats.html" .Stats}}
 </section>
-{{if .Library}}<section class="library" aria-labelledby="lib-title">
-<div class="heading"><h2 id="lib-title">Recordings</h2><a href="/record">Record or upload</a></div>
+<section class="trends" id="trends" aria-labelledby="trends-title">
+<div class="heading"><h2 id="trends-title">Trends <small>last 5 min, 1 s samples</small></h2></div>
+<div class="charts">
+<figure class="chart wide" data-chart="latency"><figcaption>Latency <small>ms</small> <span class="legend"><i class="swatch s1"></i>p50 <i class="swatch s2"></i>p95</span> <span data-latest></span></figcaption><svg role="img" aria-label="Latency p50 and p95 over time"></svg></figure>
+<figure class="chart wide" data-chart="queue"><figcaption>Queue depth <span data-latest></span></figcaption><svg role="img" aria-label="Queue depth over time"></svg></figure>
+<figure class="chart" data-chart="inflight"><figcaption>In-flight frames <span data-latest></span></figcaption><svg role="img" aria-label="In-flight frames over time"></svg></figure>
+<figure class="chart" data-chart="batch"><figcaption>Batch size <small>mean</small> <span data-latest></span></figcaption><svg role="img" aria-label="Mean batch size over time"></svg></figure>
+<figure class="chart" data-chart="inference"><figcaption>Inference <small>ms</small> <span data-latest></span></figcaption><svg role="img" aria-label="Detector inference duration over time"></svg></figure>
+</div>
+<noscript><p class="hint">Charts need JavaScript. The same data is at <a href="/api/v1/timeseries">/api/v1/timeseries</a>.</p></noscript>
+<details class="samples"><summary>Recent samples (table)</summary><table><thead><tr><th scope="col">Time</th><th scope="col">Queue</th><th scope="col">p50 ms</th><th scope="col">p95 ms</th><th scope="col">In flight</th><th scope="col">Batch</th><th scope="col">Inference ms</th></tr></thead><tbody data-samples></tbody></table></details>
+</section>
+<section class="evaluation" aria-labelledby="eval-title">
+<div class="heading"><h2 id="eval-title">Evaluation <small>FIFO vs adaptive IoU</small></h2>{{if .EvalCSV.Available}}<a href="{{.EvalCSV.URL}}" download>Download results.csv</a>{{end}}</div>
+{{if .Evaluation.Available}}<div class="eval-body">
+{{if .EvalSVG.Available}}<img src="{{.EvalSVG.URL}}" alt="IoU over time for FIFO and adaptive scheduling, from robot-eval">{{end}}
+{{with .Evaluation.Summary}}<dl>
+<dt>Samples</dt><dd>{{.Rows}}</dd>
+<dt>Duration</dt><dd>{{printf "%.1f" .DurationSeconds}} s</dd>
+<dt>Mean IoU, FIFO</dt><dd>{{printf "%.3f" .MeanFIFOIoU}}</dd>
+<dt>Mean IoU, adaptive</dt><dd>{{printf "%.3f" .MeanAdaptiveIoU}}</dd></dl>{{end}}
+</div>{{else}}<div class="empty-state"><p><strong>No evaluation results yet.</strong> Run this on a recorded session to write <code>evaluation/results.csv</code> and <code>results.svg</code>, then reload.</p>
+<div class="command"><code data-copy-source>robot-eval --input SESSION.rsf</code><button type="button" class="ghost" data-copy>Copy</button></div></div>{{end}}
+</section>
+{{if .Library}}<section class="library" id="recordings" aria-labelledby="lib-title">
+<div class="heading"><h2 id="lib-title">Recordings</h2>{{if .Uploads}}<a href="/record">Record or upload</a>{{end}}</div>
 {{if .Recordings}}<ul>{{range .Recordings}}<li{{if .Current}} aria-current="true"{{end}}>
-<span><strong>{{.Name}}</strong><small>{{printf "%.1f" .SizeMB}} MB · {{.Uploaded.Format "Jan 2 15:04"}}</small></span>
-<form method="post" action="/runs"><input type="hidden" name="file" value="{{.Name}}"><button type="submit">{{if .Current}}Run again{{else}}Run YOLO{{end}}</button></form>
+<span class="rec-name"><b class="origin origin-{{.Origin}}">{{if eq .Origin "record"}}--record{{else}}upload{{end}}</b><strong title="{{.Name}}">{{.Name}}</strong></span>
+<span class="rec-meta"><span>{{printf "%.1f" .SizeMB}} MB</span><time>{{.Uploaded.Format "Jan 2 15:04"}}</time></span>
+{{if .Runnable}}<form method="post" action="/runs"><input type="hidden" name="file" value="{{.ID}}"><button type="submit">{{if .Current}}Run again{{else if eq .Origin "record"}}Replay{{else}}Run YOLO{{end}}</button></form>{{else if .Current}}<small>{{if $.Metrics.Finished}}This run{{else}}Recording now{{end}}</small>{{end}}
 </li>{{end}}</ul>{{else}}<p>No recordings yet. Open <a href="/record">Record or upload</a> on your phone.</p>{{end}}
 </section>{{end}}
 {{template "about"}}

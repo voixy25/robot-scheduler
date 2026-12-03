@@ -11,9 +11,9 @@ import (
 	"strconv"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	pb "github.com/voixy25/robot-scheduler/gen/perception/v1"
+	"github.com/voixy25/robot-scheduler/internal/engine"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -30,6 +30,8 @@ type playbackFrame struct {
 	width, height  uint32
 	at             time.Duration
 	pixels, result extent
+	decision       engine.Decision // latest scheduler verdict
+	forced         bool            // queued by the max drop interval
 }
 
 // The file owns the pixels and protobuf results. Only the small frame index is
@@ -42,6 +44,11 @@ type playback struct {
 	bytes            int64
 	finished, closed bool
 	stopped          chan struct{}
+
+	// The index is immutable after finish, so the timeline is encoded once.
+	timelineOnce sync.Once
+	timelineJSON []byte
+	timelineErr  error
 }
 
 func newPlayback() (*playback, error) {
@@ -111,6 +118,29 @@ func (p *playback) observe(result *pb.FrameResult) error {
 		return err
 	}
 	p.index[index].result = part
+	return nil
+}
+
+// decide records the scheduler's latest verdict on a captured frame.
+func (p *playback) decide(id uint64, d engine.Decision) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.finished || p.closed {
+		return os.ErrClosed
+	}
+	index, ok := p.byID[id]
+	if !ok {
+		return fmt.Errorf("unknown playback frame %d", id)
+	}
+	// Delivery is outside the engine lock, so a shutdown drop can arrive
+	// before the accept that preceded it. A drop is final.
+	if cur := p.index[index].decision; cur >= engine.DecisionDroppedMotion && d <= engine.DecisionForced {
+		return nil
+	}
+	p.index[index].decision = d
+	if d == engine.DecisionForced {
+		p.index[index].forced = true
+	}
 	return nil
 }
 
@@ -194,16 +224,7 @@ func (p *playback) serveFrame(w http.ResponseWriter, r *http.Request, i int, raw
 	h.Set("X-Detections", strconv.Itoa(len(boxes)))
 	labels := make([]string, 0, min(len(boxes), 10))
 	for _, box := range boxes[:cap(labels)] {
-		label := box.GetLabel()
-		const maxLabelBytes = 128
-		if len(label) > maxLabelBytes {
-			end := maxLabelBytes
-			for end > 0 && !utf8.RuneStart(label[end]) {
-				end--
-			}
-			label = label[:end]
-		}
-		labels = append(labels, fmt.Sprintf("%s %.0f%%", label, box.GetScore()*100))
+		labels = append(labels, fmt.Sprintf("%s %.0f%%", truncateLabel(box.GetLabel()), box.GetScore()*100))
 	}
 	encoded, _ := json.Marshal(labels)
 	h.Set("X-Detection-Labels", string(encoded))

@@ -2,16 +2,19 @@ package dashboard
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
 	"image/draw"
 	"image/jpeg"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
 	pb "github.com/voixy25/robot-scheduler/gen/perception/v1"
+	"github.com/voixy25/robot-scheduler/internal/engine"
 )
 
 // Each feed retains only its newest immutable frame. HTTP viewers share the
@@ -58,6 +61,22 @@ func (d *Dashboard) Observe(f *pb.Frame, result *pb.FrameResult) {
 			}
 		}
 		d.inferred.publish(f, result)
+	}
+}
+
+// Decide labels a retained playback frame with the scheduler's verdict.
+// It matches engine.DecideFunc and is safe for concurrent use.
+func (d *Dashboard) Decide(id uint64, decision engine.Decision) {
+	if d.playback == nil {
+		return
+	}
+	// A replaced run's engine may still report cancellations after Close.
+	if err := d.playback.decide(id, decision); err != nil && !errors.Is(err, os.ErrClosed) {
+		d.mu.Lock()
+		if d.playbackErr == nil {
+			d.playbackErr = err
+		}
+		d.mu.Unlock()
 	}
 }
 
