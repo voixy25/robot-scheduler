@@ -124,6 +124,11 @@ func (e *Engine) runBatch(ctx context.Context, batch []*pendingFrame) {
 		e.stats.Dropped += size
 		e.stats.DroppedCanceled += size
 		e.mu.Unlock()
+		verdicts := e.newDecisions()
+		for _, frame := range batch {
+			verdicts.record(frame, DecisionDroppedCanceled)
+		}
+		e.deliver(verdicts)
 		return
 	}
 	frames := make([]*pb.Frame, len(batch))

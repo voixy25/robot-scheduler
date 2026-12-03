@@ -23,6 +23,9 @@ type Config struct {
 	GyroHighThreshold float64
 	// Observer, if set, receives dispatch and completion events (for example Prometheus metrics).
 	Observer Observer
+	// Decide, if set, receives each frame's scheduling decisions (for example
+	// session playback, which labels every captured frame with its outcome).
+	Decide DecideFunc
 }
 
 // Observer receives scheduling events. Methods are called outside the engine
@@ -111,14 +114,23 @@ func (e *Engine) SubmitMotion(frame *pb.Frame, priority float64, elapsed time.Du
 
 // SubmitMotionWithIMU distinguishes real IMU readings from placeholder data.
 func (e *Engine) SubmitMotionWithIMU(frame *pb.Frame, priority float64, elapsed time.Duration, hasIMU bool) {
-	submittedAt := time.Now()
-
+	verdicts := e.newDecisions()
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.submit(&verdicts, frame, priority, elapsed, hasIMU)
+	e.mu.Unlock()
+	e.deliver(verdicts)
+}
+
+// submit applies the motion gate and queue policy. The caller holds e.mu.
+func (e *Engine) submit(verdicts *decisions, frame *pb.Frame, priority float64, elapsed time.Duration, hasIMU bool) {
+	submittedAt := time.Now()
 	e.stats.Submitted++
 	if e.closed || frame == nil || elapsed < 0 || priority < 0 || math.IsNaN(priority) || math.IsInf(priority, 0) {
 		e.stats.Rejected++
 		e.stats.Dropped++
+		if frame != nil {
+			verdicts.add(frame.Id, DecisionRejected)
+		}
 		return
 	}
 	visual, urgent, compared := e.visualChange(frame)
@@ -154,6 +166,7 @@ func (e *Engine) SubmitMotionWithIMU(frame *pb.Frame, priority float64, elapsed 
 			e.queue.remove(drop)
 			e.stats.Dropped++
 			e.stats.DroppedOverload++
+			verdicts.record(drop, DecisionDroppedOverload)
 		}
 		e.stats.Pending = uint64(e.queue.len())
 		e.signalChange()
@@ -165,6 +178,7 @@ func (e *Engine) SubmitMotionWithIMU(frame *pb.Frame, priority float64, elapsed 
 	if lowMotion && !forced && !urgent {
 		e.stats.Dropped++
 		e.stats.DroppedMotion++
+		verdicts.add(frame.Id, DecisionDroppedMotion)
 		return
 	}
 	if e.highVelocity {
@@ -172,9 +186,11 @@ func (e *Engine) SubmitMotionWithIMU(frame *pb.Frame, priority float64, elapsed 
 		if e.queue.len() > 0 && e.queue.highest.frames[0].urgent && !urgent {
 			e.stats.Dropped++
 			e.stats.DroppedOverload++
+			verdicts.add(frame.Id, DecisionDroppedOverload)
 			return
 		}
 		for e.queue.len() > 0 {
+			verdicts.record(e.queue.oldest, DecisionDroppedOverload)
 			e.queue.remove(e.queue.oldest)
 			e.stats.Dropped++
 			e.stats.DroppedOverload++
@@ -189,15 +205,20 @@ func (e *Engine) SubmitMotionWithIMU(frame *pb.Frame, priority float64, elapsed 
 			forced = true
 		}
 		if (!urgent && (weakest.protected || (!forced && priority <= weakest.motion))) || (urgent && weakest.urgent) {
+			verdicts.add(frame.Id, DecisionDroppedOverload)
 			return
 		}
+		verdicts.record(weakest, DecisionDroppedOverload)
 		e.queue.remove(weakest)
 	}
 	e.lastAccepted = max(e.lastAccepted, elapsed)
 	e.hasAccepted = true
+	verdict := DecisionAccepted
 	if forced {
 		e.stats.Forced++
+		verdict = DecisionForced
 	}
+	verdicts.add(frame.Id, verdict)
 	e.queue.push(&pendingFrame{frame: frame, submittedAt: submittedAt, motion: priority, sequence: e.stats.Submitted, protected: forced, urgent: urgent})
 	e.stats.Pending = uint64(e.queue.len())
 	e.stats.PeakPending = max(e.stats.PeakPending, e.stats.Pending)
@@ -241,11 +262,16 @@ func (e *Engine) signalChange() {
 }
 
 func (e *Engine) discardPending() {
+	verdicts := e.newDecisions()
 	e.mu.Lock()
-	defer e.mu.Unlock()
+	for frame := e.queue.oldest; frame != nil; frame = frame.next {
+		verdicts.record(frame, DecisionDroppedCanceled)
+	}
 	e.closed = true
 	e.stats.Dropped += e.stats.Pending
 	e.stats.DroppedCanceled += e.stats.Pending
 	e.stats.Pending = 0
 	e.queue = newPendingQueue()
+	e.mu.Unlock()
+	e.deliver(verdicts)
 }
