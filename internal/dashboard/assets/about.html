@@ -1,0 +1,9 @@
+{{define "about"}}<section class="about" aria-labelledby="about-title">
+<h2 id="about-title">What this is</h2>
+<p>Robot Scheduler sits between a robot's camera and a YOLO object detector. It decides which frames are worth sending to the model, batches them, and keeps the newest view of the world flowing even when the detector is slower than the camera.</p>
+<h3>Why shed frames and schedule?</h3>
+<p>A camera on a moving robot produces frames faster than a detector can process them. If every frame waits in line, the queue grows and the robot ends up acting on where obstacles <em>were</em> seconds ago. Frame-shedding drops near-duplicate or stale frames (low motion, full queue) so the detector always works on fresh input. Scheduling batches the survivors and caps the gap between processed frames, so latency stays bounded and a fast turn is never skipped entirely.</p>
+<h3>Who it is for</h3>
+<p>Robotics and embedded-vision developers who run perception on limited hardware, students testing detection pipelines, and anyone who wants to see how dropping, batching and delay trade off against accuracy using footage from a real phone camera.</p>
+<p><a class="cta" href="/record">Record a video on your phone</a></p>
+</section>{{end}}

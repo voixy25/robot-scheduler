@@ -4,7 +4,7 @@ import (
 	"context"
 	"time"
 
-	pb "example.com/robot-scheduler/gen/perception/v1"
+	pb "github.com/voixy25/robot-scheduler/gen/perception/v1"
 )
 
 type batchInbox chan []*pendingFrame
@@ -23,6 +23,10 @@ func (e *Engine) dispatch(ctx context.Context, available <-chan batchInbox) {
 		case <-e.changed:
 		case inbox := <-available:
 			batch := e.awaitBatch(ctx)
+			if len(batch) > 0 {
+				// Before the handover, so a fast worker cannot report Finished first.
+				e.config.Observer.Dispatched(len(batch))
+			}
 			inbox <- batch
 			if len(batch) == 0 {
 				return
@@ -34,7 +38,6 @@ func (e *Engine) dispatch(ctx context.Context, available <-chan batchInbox) {
 // awaitBatch is called only after a worker offers to take the batch. Until
 // dispatch, frames stay in the priority queue and count toward its capacity.
 func (e *Engine) awaitBatch(ctx context.Context) []*pendingFrame {
-	target := min(e.config.BatchSize, e.config.QueueSize)
 	var timer *time.Timer
 	defer func() {
 		if timer != nil {
@@ -44,6 +47,7 @@ func (e *Engine) awaitBatch(ctx context.Context) []*pendingFrame {
 	for ctx.Err() == nil {
 		e.mu.Lock()
 		var delay time.Duration
+		target := min(e.batchTarget(), e.config.QueueSize)
 		queued := e.queue.len()
 		if queued > 0 {
 			delay = time.Until(e.queue.oldest.submittedAt.Add(e.config.BatchWait))
@@ -105,6 +109,15 @@ func (e *Engine) work(ctx context.Context, available chan<- batchInbox, stop <-c
 
 func (e *Engine) runBatch(ctx context.Context, batch []*pendingFrame) {
 	size := uint64(len(batch))
+	delay := time.Duration(e.Settings().ArtificialDelayMS) * time.Millisecond
+	if delay > 0 {
+		timer := time.NewTimer(delay)
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+		}
+	}
 	if ctx.Err() != nil {
 		e.mu.Lock()
 		e.stats.InFlight -= size
@@ -120,11 +133,11 @@ func (e *Engine) runBatch(ctx context.Context, batch []*pendingFrame) {
 	detections, err := e.infer(ctx, frames)
 	finishedAt := time.Now()
 
+	failed := err != nil || detections < 0
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	e.stats.InFlight -= size
 	e.stats.Batches++
-	if err != nil || detections < 0 {
+	if failed {
 		e.stats.Failed += size
 	} else {
 		e.stats.Completed += size
@@ -132,5 +145,9 @@ func (e *Engine) runBatch(ctx context.Context, batch []*pendingFrame) {
 	}
 	for _, frame := range batch {
 		e.latencies.add(finishedAt.Sub(frame.submittedAt))
+	}
+	e.mu.Unlock()
+	for _, frame := range batch {
+		e.config.Observer.Finished(finishedAt.Sub(frame.submittedAt), failed)
 	}
 }

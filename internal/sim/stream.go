@@ -7,7 +7,7 @@ import (
 	"math"
 	"time"
 
-	pb "example.com/robot-scheduler/gen/perception/v1"
+	pb "github.com/voixy25/robot-scheduler/gen/perception/v1"
 )
 
 const Width, Height = 64, 48

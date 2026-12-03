@@ -1,0 +1,97 @@
+:root {
+  color-scheme: dark;
+  --bg: #111513;
+  --panel: #1b201d;
+  --edge: #3a423c;
+  --ink: #e8eee8;
+  --muted: #b0bcb2;
+  --accent: #c9ef9c;
+  font: 16px/1.45 "IBM Plex Sans", system-ui, sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+}
+* { box-sizing: border-box; }
+body, h1, h2, h3, dl, dd { margin: 0; }
+header { border-bottom: 1px solid var(--edge); }
+.wrap { width: min(1120px, 94%); margin: auto; }
+header .wrap { display: flex; align-items: center; gap: .75rem; min-height: 4.5rem; }
+.mark { width: 1rem; height: 1rem; border: 4px solid var(--accent); }
+h1 { font-size: 1.3rem; letter-spacing: -.03em; }
+h2 { font-size: 1.15rem; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, 30%); gap: 1.5rem; padding: 2rem 0; }
+.heading { min-height: 2.5rem; display: flex; justify-content: space-between; align-items: baseline; gap: .75rem; flex-wrap: wrap; }
+nav { display: flex; gap: .8rem; }
+a { color: var(--muted); text-underline-offset: .25em; }
+a[aria-current] { color: var(--accent); }
+.monitor { display: grid; place-items: center; background: #080a09; border: 1px solid var(--edge); aspect-ratio: 4 / 3; }
+.monitor img { display: block; width: 100%; height: 100%; object-fit: contain; image-rendering: pixelated; }
+form, .cards section { background: var(--panel); border: 1px solid var(--edge); padding: 1.15rem; }
+fieldset { display: grid; gap: .45rem; margin: 0; padding: 0; min-width: 0; border: 0; }
+fieldset:disabled button { cursor: default; opacity: .6; }
+label { margin-top: .5rem; }
+label span, small { color: var(--muted); font-weight: normal; font-size: .82em; }
+input, button { font: inherit; border: 1px solid var(--edge); border-radius: .2rem; padding: .5rem .65rem; }
+input { width: 100%; background: var(--bg); color: var(--ink); }
+button { margin-top: .6rem; background: var(--accent); color: #15200e; font-weight: 650; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+output { color: var(--accent); }
+.metrics { grid-column: 1 / -1; }
+.cards { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .8rem; }
+h3 { font-size: 1rem; margin-bottom: .8rem; }
+dl { display: grid; grid-template-columns: auto auto; gap: .35rem; }
+dt { color: var(--muted); }
+dd { text-align: right; font-family: "IBM Plex Mono", ui-monospace, monospace; }
+@media (max-width: 860px) { .cards { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 650px) { main { grid-template-columns: 1fr; } }
+@media (max-width: 420px) { .cards { grid-template-columns: 1fr; } }
+.monitor canvas { display: block; width: 100%; height: 100%; object-fit: contain; }
+.player-tools { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; margin-top: .8rem; }
+.player-tools button { margin: 0; }
+.player-tools button[data-action=restart] { background: var(--panel); color: var(--ink); }
+.player-tools input { flex: 1 1 9rem; width: auto; accent-color: var(--accent); }
+.player-tools span { font-variant-numeric: tabular-nums; }
+.result { margin: .55rem 0 0; color: var(--muted); overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+.about { grid-column: 1 / -1; background: var(--panel); border: 1px solid var(--edge); padding: 1.15rem; max-width: 72ch; }
+.about h3 { margin: 1rem 0 .3rem; }
+.about p { margin: .4rem 0; color: var(--muted); }
+.about em { color: var(--ink); }
+.cta { display: inline-block; margin-top: .6rem; padding: .55rem .9rem; background: var(--accent); color: #15200e; font-weight: 650; text-decoration: none; border-radius: .2rem; }
+main.single { grid-template-columns: 1fr; max-width: 720px; }
+header .wrap > a { margin-left: auto; }
+.recorder { display: grid; gap: .75rem; }
+.recorder .lede, .hint { color: var(--muted); margin: 0; }
+.hint { font-size: .85em; }
+.warn { color: #ffb08a; margin: 0; }
+.monitor video { display: block; width: 100%; height: 100%; object-fit: contain; }
+.monitor p { color: var(--muted); }
+.rec-tools { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+.rec-tools button, .recorder > button { margin: 0; min-height: 3rem; flex: 1 1 6rem; }
+.rec-tools span { font-variant-numeric: tabular-nums; min-width: 3.5rem; text-align: right; }
+.picker { display: grid; gap: .4rem; margin: 0; }
+.picker input { padding: .7rem; }
+button:disabled { opacity: .5; cursor: default; }
+progress { width: 100%; accent-color: var(--accent); }
+pre { white-space: pre-wrap; overflow-wrap: anywhere; background: #080a09; border: 1px solid var(--edge); padding: .75rem; margin: 0; font-size: .85em; }
+.monitor > p { padding: 1rem; margin: 0; text-align: center; }
+.about h2, .recorder h2, .library h2 { font-size: 1.6rem; letter-spacing: -.02em; }
+.about h3 { font-size: 1.1rem; }
+
+/* Phone recorder: fit the preview to the screen in either orientation. */
+.recorder { min-width: 0; }
+.monitor.preview { aspect-ratio: 3 / 4; width: 100%; max-height: 62vh; margin-inline: auto; }
+@media (orientation: landscape) { .monitor.preview { aspect-ratio: 16 / 9; max-height: 70vh; } }
+.monitor.preview video { width: 100%; height: 100%; object-fit: contain; }
+.recorder form[data-run] { background: none; border: 0; padding: 0; }
+.recorder form[data-run] button { width: 100%; min-height: 3rem; margin: 0; }
+.picker input { width: 100%; min-width: 0; }
+@media (max-width: 480px) { header .wrap { min-height: 3.5rem; } h1 { font-size: 1.1rem; } }
+.library { grid-column: 1 / -1; }
+.library ul { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.library li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap;
+  background: var(--panel); border: 1px solid var(--edge); padding: .75rem 1rem; }
+.library li[aria-current] { border-color: var(--accent); }
+.library li span { display: grid; min-width: 0; overflow-wrap: anywhere; }
+.library form { background: none; border: 0; padding: 0; }
+.library button { margin: 0; }
+h2 small { font-size: .7em; color: var(--muted); font-weight: normal; margin-left: .4rem; }

@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	pb "example.com/robot-scheduler/gen/perception/v1"
+	pb "github.com/voixy25/robot-scheduler/gen/perception/v1"
 )
 
 func TestNewRejectsInvalidConfig(t *testing.T) {
@@ -292,7 +292,7 @@ func checkConservation(t *testing.T, stats Stats) {
 	if accounted := stats.Dropped + stats.Completed + stats.Failed + stats.Pending + stats.InFlight; accounted != stats.Submitted {
 		t.Errorf("submitted %d, accounted for %d: %+v", stats.Submitted, accounted, stats)
 	}
-	if dropped := stats.DroppedOverload + stats.DroppedCanceled + stats.Rejected; dropped != stats.Dropped {
+	if dropped := stats.DroppedMotion + stats.DroppedOverload + stats.DroppedCanceled + stats.Rejected; dropped != stats.Dropped {
 		t.Errorf("dropped %d, accounted for %d: %+v", stats.Dropped, dropped, stats)
 	}
 }

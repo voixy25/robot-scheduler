@@ -1,0 +1,57 @@
+[project]
+name = "robot-scheduler-sidecar"
+version = "0.1.0"
+description = "gRPC perception sidecar (simulated or YOLOv8n) for the robot-scheduler Go client"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+# grpcio and protobuf match the versions that generated sidecar/perception_pb2*.py.
+dependencies = [
+    "grpcio==1.78.0",
+    "protobuf==6.33.5",
+]
+
+[project.optional-dependencies]
+# torch and torchvision are listed so the CPU-only index below applies on Linux.
+yolo = [
+    "ultralytics==8.4.26",
+    "torch",
+    "torchvision",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+]
+proto = [
+    "grpcio-tools==1.78.0",
+]
+
+[tool.uv]
+# The sidecar runs from the source tree (python -m sidecar.server); nothing is built or installed.
+package = false
+default-groups = ["dev"]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+torchvision = [{ index = "pytorch-cpu", marker = "sys_platform == 'linux'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["sidecar", "tests"]
+python_files = ["test_*.py"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["sidecar/perception_pb2.py", "sidecar/perception_pb2_grpc.py"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "B", "UP"]

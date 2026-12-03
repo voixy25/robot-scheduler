@@ -452,7 +452,7 @@ const file_sidecar_perception_proto_rawDesc = "" +
 	"BatchReply\x124\n" +
 	"\aresults\x18\x01 \x03(\v2\x1a.perception.v1.FrameResultR\aresults2K\n" +
 	"\bDetector\x12?\n" +
-	"\x05Infer\x12\x1b.perception.v1.BatchRequest\x1a\x19.perception.v1.BatchReplyB<Z:example.com/robot-scheduler/gen/perception/v1;perceptionv1b\x06proto3"
+	"\x05Infer\x12\x1b.perception.v1.BatchRequest\x1a\x19.perception.v1.BatchReplyB<Z:github.com/voixy25/robot-scheduler/gen/perception/v1;perceptionv1b\x06proto3"
 
 var (
 	file_sidecar_perception_proto_rawDescOnce sync.Once

@@ -7,6 +7,8 @@ case "${1:-}" in
   sim|yolo) backend=$1; shift ;;
   -h|--help)
     echo 'Usage: ./run.sh [yolo|sim] [Go client flags]'
+    echo 'Examples: ./run.sh sim --source live --camera http://localhost:9000/video --record session'
+    echo '          ./run.sh sim --source replay --replay session --web 127.0.0.1:8080'
     echo 'Set SIDECAR_DELAY_MS to add latency, or SIDECAR_SLOTS to cap parallel RPCs.'
     exit 0 ;;
 esac
@@ -34,12 +36,24 @@ cleanup() {
   if [[ -n "$download" ]]; then rm -f "$download"; fi
   rm -rf "$work"
 }
+# The client distinguishes canceling a capture from closing a finished viewer.
+# Preserve that exit status for callers that chain recording and replay with &&.
+stop_client() {
+  local fallback=$1 status=0
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if [[ -z "$client_pid" ]]; then exit "$fallback"; fi
+  kill -TERM "$client_pid" 2>/dev/null || true
+  wait "$client_pid" || status=$?
+  client_pid=
+  exit "$status"
+}
 trap cleanup EXIT
-trap 'exit 130' INT
-trap 'exit 143' TERM
-if [[ ! -x .venv/bin/python ]]; then uv venv --python 3.13 .venv; fi
+trap 'stop_client 130' INT
+trap 'stop_client 143' TERM
 if [[ "$backend" == yolo ]]; then
-  uv pip install --python .venv/bin/python -r requirements-yolo.txt
+  # --inexact keeps the other mode's packages, so switching sim/yolo never reinstalls torch.
+  uv sync --frozen --inexact --no-default-groups --extra yolo
   weights=.tools/yolov8n.pt
   verify_weights() {
     .venv/bin/python -c 'import hashlib, pathlib, sys
@@ -57,10 +71,16 @@ with pathlib.Path(sys.argv[1]).open("rb") as f:
   detector=(--backend yolov8 --weights "$weights")
   export YOLO_CONFIG_DIR="$PWD/.tools/ultralytics"
   mkdir -p "$YOLO_CONFIG_DIR"
-  set -- -workers 1 -frames 24 -rate 12 -batch 4 -batch-wait 100ms -timeout 8s "$@"
+  # Keep the original synthetic demo length. Explicit sources select their own limit.
+  implicit_source=true
+  for arg in "$@"; do
+    case "$arg" in -source|--source|-source=*|--source=*) implicit_source=false ;; esac
+  done
+  if [[ "$implicit_source" == true ]]; then set -- -frames 24 "$@"; fi
+  set -- -workers 1 -rate 12 -batch-wait 100ms -timeout 8s "$@"
   slots=${SIDECAR_SLOTS:-1}
 else
-  uv pip install --python .venv/bin/python -r requirements.txt
+  uv sync --frozen --inexact --no-default-groups
   detector=(--backend simulate)
   slots=${SIDECAR_SLOTS:-2}
 fi

@@ -1,0 +1,29 @@
+version: "2"
+
+linters:
+  default: standard
+  settings:
+    errcheck:
+      # Streaming writes to an HTTP client that may disconnect: the handler ends either way.
+      exclude-functions:
+        - (net/http.ResponseWriter).Write
+        - (*net/http.ResponseController).SetWriteDeadline
+        - (*encoding/json.Encoder).Encode
+  exclusions:
+    generated: lax
+    presets:
+      # Best-effort Close/Write/Fprint calls on cleanup and response paths.
+      - std-error-handling
+      - common-false-positives
+    rules:
+      # Test fixtures write to in-memory buffers and temp files.
+      - path: _test\.go
+        linters: [errcheck]
+      # Dashboard errors are shown verbatim to people, so they are sentences.
+      - path: internal/dashboard/
+        linters: [staticcheck]
+        text: "ST1005"
+
+formatters:
+  enable:
+    - gofmt

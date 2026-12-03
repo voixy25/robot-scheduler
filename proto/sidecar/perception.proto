@@ -1,7 +1,7 @@
 syntax = "proto3";
 
 package perception.v1;
-option go_package = "example.com/robot-scheduler/gen/perception/v1;perceptionv1";
+option go_package = "github.com/voixy25/robot-scheduler/gen/perception/v1;perceptionv1";
 
 // Each call is side-effect free. A retry may infer the same IDs twice.
 service Detector {

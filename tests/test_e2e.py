@@ -98,6 +98,30 @@ class SchedulerE2ETests(unittest.TestCase):
             }],
         )
 
+    def test_record_and_replay_through_sidecar(self):
+        with tempfile.TemporaryDirectory() as work, self.sidecar() as address:
+            folder = Path(work) / "session"
+            copy = Path(work) / "replay"
+            common = [str(self.scheduler), "-addr", address, "-workers", "1",
+                      "-batch", "1", "-queue", "32", "-web=",
+                      "-motion-threshold", "100", "-max-drop-interval-ms", "50"]
+
+            def run(args):
+                result = subprocess.run(common + args, cwd=ROOT, capture_output=True,
+                                        text=True, timeout=15)
+                self.assertEqual(result.returncode, 0, (result.stderr, result.stdout))
+                return json.loads(result.stdout)
+
+            original = run(["-frames", "10", "-rate", "60", "--record", str(folder)])
+            replayed = run(["--source", "replay", "--replay", str(folder), "--record", str(copy)])
+            self.assertEqual((folder / "session.rsf").read_bytes(),
+                             (copy / "session.rsf").read_bytes())
+            self.assert_drained(replayed, 10, 32)
+            self.assertGreater(original["dropped_motion"], 0)
+            for key in ("submitted", "completed", "failed", "dropped", "dropped_motion",
+                        "detections", "batches", "example"):
+                self.assertEqual(original[key], replayed[key], key)
+
     def test_slow_sidecar_triggers_drops_with_a_bounded_queue(self):
         with self.sidecar(delay_ms=80) as address:
             stats = self.run_scheduler(

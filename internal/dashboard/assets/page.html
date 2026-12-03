@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="htmx-config" content='{"allowEval":false,"includeIndicatorStyles":false,"responseHandling":[{"code":"204","swap":false},{"code":"[23]..","swap":true},{"code":"400","swap":true},{"code":"[45]..","swap":false,"error":true}]}'>
+<title>Robot Scheduler</title>
+<link rel="stylesheet" href="/assets/dashboard.css">
+<script src="/assets/htmx.min.js" defer></script>
+</head><body>
+<header><div class="wrap"><span class="mark" aria-hidden="true"></span><h1>Robot Scheduler</h1>{{if .Metrics.Finished}}<strong>Run complete</strong>{{end}}<a href="/record">Phone recorder</a></div></header>
+<main class="wrap">
+<section class="camera" {{if .FrameCount}}id="player" data-frame-count="{{.FrameCount}}" data-view="{{if .Capture}}capture{{else}}detections{{end}}"{{end}}><div class="heading"><h2>{{if .FrameCount}}Session playback{{else}}Camera{{end}}{{if .RunLabel}} <small>{{.RunLabel}}</small>{{end}}</h2>
+<nav aria-label="Select camera feed">
+<a href="/" {{if not .Capture}}aria-current="page"{{end}}>Detections</a>
+<a href="/?view=capture" {{if .Capture}}aria-current="page"{{end}}>Raw capture</a>
+</nav></div>
+{{if .FrameCount}}
+<div class="monitor"><canvas hidden role="img" aria-label="Recorded camera playback"></canvas>
+<noscript><img src="/playback.mjpg{{if .Capture}}?view=capture{{end}}" alt="Recorded camera frames"></noscript></div>
+<div class="player-tools" hidden>
+<button type="button" data-action="toggle">Pause</button>
+<button type="button" data-action="restart">Play again</button>
+<input aria-label="Playback position" type="range" min="1" value="1" step="1">
+<span data-position></span></div>
+<p class="result" data-result></p>
+<script src="/assets/player.js" defer></script>
+{{else if .Idle}}<div class="monitor"><p>No run yet. Record a clip on your phone, or pick a recording below.</p></div>
+{{else}}<div class="monitor">{{if .ShowFrame}}<img src="{{if .Capture}}/capture.mjpg{{else}}/stream.mjpg{{end}}" alt="{{if .Capture}}Live grayscale camera feed{{else}}Inference results with bounding boxes{{end}}">{{else}}<p>No frame available.</p>{{end}}</div>{{end}}</section>
+<section class="controls"><div class="heading"><h2>Runtime controls</h2></div>
+<form action="/controls" method="post" hx-post="/controls" hx-target="#feedback">
+<fieldset {{if .Metrics.Finished}}disabled{{end}}>
+<label for="delay">Artificial delay <span>ms / batch</span></label>
+<input id="delay" type="number" min="0" name="artificial_delay_ms" value="{{.Controls.ArtificialDelayMS}}" required>
+<label for="threshold">Motion threshold</label>
+<input id="threshold" type="number" min="0" step="any" name="motion_threshold" value="{{.Controls.MotionThreshold}}" required>
+<label for="drop">Max drop interval <span>ms</span></label>
+<input id="drop" type="number" min="0" name="max_drop_interval_ms" value="{{.Controls.MaxDropIntervalMS}}" required>
+<label for="batch">Batch size <span>frames</span></label>
+<input id="batch" type="number" min="1" max="32" name="batch_size" value="{{.Controls.BatchSize}}" required>
+<button type="submit">Apply settings</button></fieldset><output id="feedback" aria-live="polite"></output>
+</form></section>
+<section class="metrics" aria-label="Statistics" {{if not .Metrics.Finished}}hx-get="/stats" hx-trigger="every 1s" hx-swap="innerHTML"{{end}}>
+{{template "stats.html" .Metrics}}
+</section>
+{{if .Library}}<section class="library" aria-labelledby="lib-title">
+<div class="heading"><h2 id="lib-title">Recordings</h2><a href="/record">Record or upload</a></div>
+{{if .Recordings}}<ul>{{range .Recordings}}<li{{if .Current}} aria-current="true"{{end}}>
+<span><strong>{{.Name}}</strong><small>{{printf "%.1f" .SizeMB}} MB · {{.Uploaded.Format "Jan 2 15:04"}}</small></span>
+<form method="post" action="/runs"><input type="hidden" name="file" value="{{.Name}}"><button type="submit">{{if .Current}}Run again{{else}}Run YOLO{{end}}</button></form>
+</li>{{end}}</ul>{{else}}<p>No recordings yet. Open <a href="/record">Record or upload</a> on your phone.</p>{{end}}
+</section>{{end}}
+{{template "about"}}
+</main></body></html>

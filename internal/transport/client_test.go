@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	pb "example.com/robot-scheduler/gen/perception/v1"
+	pb "github.com/voixy25/robot-scheduler/gen/perception/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -90,7 +90,16 @@ func TestInferRetriesTransientStatusesAndCountsReorderedResults(t *testing.T) {
 		}
 	}})
 	client := newTestClient(t, addr, time.Second, 3)
-	count, err := client.Infer(context.Background(), []*pb.Frame{testFrame(1), testFrame(2)})
+	var observed []uint64
+	count, err := client.InferObserved(context.Background(), []*pb.Frame{testFrame(1), testFrame(2)}, func(frame *pb.Frame, result *pb.FrameResult) {
+		if frame.Id != result.FrameId {
+			t.Fatalf("frame %d paired with result %d", frame.Id, result.FrameId)
+		}
+		observed = append(observed, result.FrameId)
+	})
+	if len(observed) != 2 || observed[0] != 2 || observed[1] != 1 {
+		t.Fatalf("observed %v", observed)
+	}
 	if err != nil || count != 2 || client.Retries() != 2 || calls.Load() != 3 {
 		t.Fatalf("got count %d, error %v, retries %d, RPCs %d", count, err, client.Retries(), calls.Load())
 	}
@@ -234,7 +243,9 @@ func TestInferRejectsInvalidRepliesWithoutRetry(t *testing.T) {
 				return &pb.BatchReply{Results: results}, nil
 			}})
 			client := newTestClient(t, addr, time.Second, 3)
-			count, err := client.Infer(context.Background(), []*pb.Frame{testFrame(1), testFrame(2)})
+			count, err := client.InferObserved(context.Background(), []*pb.Frame{testFrame(1), testFrame(2)}, func(*pb.Frame, *pb.FrameResult) {
+				t.Fatal("observed invalid or partial result")
+			})
 			if err == nil || !strings.Contains(err.Error(), "invalid detector reply") || count != 0 || client.Retries() != 0 {
 				t.Fatalf("got count %d, error %v, retries %d", count, err, client.Retries())
 			}

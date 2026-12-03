@@ -9,11 +9,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	pb "example.com/robot-scheduler/gen/perception/v1"
+	pb "github.com/voixy25/robot-scheduler/gen/perception/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
@@ -80,6 +81,18 @@ func (c *Client) Example() *pb.FrameResult {
 
 // Infer returns the total detection count from a complete, validated batch.
 func (c *Client) Infer(ctx context.Context, frames []*pb.Frame) (int, error) {
+	return c.InferObserved(ctx, frames, nil)
+}
+
+// InferObserved pairs each validated result with its original, immutable frame.
+// A failed or partial reply never reaches the observer.
+func (c *Client) InferObserved(ctx context.Context, frames []*pb.Frame, observe func(*pb.Frame, *pb.FrameResult)) (int, error) {
+	return c.InferObservedWithTelemetry(ctx, frames, observe, nil)
+}
+
+// InferObservedWithTelemetry also reports valid detector trailers from successful RPCs.
+// Callbacks may run concurrently and must be safe for concurrent use.
+func (c *Client) InferObservedWithTelemetry(ctx context.Context, frames []*pb.Frame, observe func(*pb.Frame, *pb.FrameResult), telemetry func(Telemetry)) (int, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
@@ -104,17 +117,31 @@ func (c *Client) Infer(ctx context.Context, frames []*pb.Frame) (int, error) {
 			c.retries.Add(1)
 		}
 		attemptCtx, cancel := context.WithTimeout(ctx, c.timeout)
-		reply, err := c.detector.Infer(attemptCtx, req, grpc.WaitForReady(true))
+		var trailers metadata.MD
+		reply, err := c.detector.Infer(attemptCtx, req, grpc.WaitForReady(true), grpc.Trailer(&trailers))
 		cancel()
 		if ctx.Err() != nil {
 			return 0, ctx.Err()
 		}
 		if err == nil {
 			count, err := countDetections(reply, pending)
-			if err == nil && count > 0 {
+			if err != nil {
+				return 0, err
+			}
+			if telemetry != nil {
+				if sample, ok := parseTelemetry(trailers); ok {
+					telemetry(sample)
+				}
+			}
+			if count > 0 {
 				c.saveExample(reply)
 			}
-			return count, err
+			if observe != nil {
+				for _, result := range reply.Results {
+					observe(pending[result.FrameId], result)
+				}
+			}
+			return count, nil
 		}
 		if attempt == c.attempts || !retryable(err) {
 			return 0, fmt.Errorf("detector inference failed after %d attempt(s): %w", attempt, err)
@@ -176,15 +203,16 @@ func countDetections(reply *pb.BatchReply, pending map[uint64]*pb.Frame) (int, e
 		return 0, errors.New("invalid detector reply: missing batch")
 	}
 	count := 0
+	seen := make(map[uint64]bool, len(pending))
 	for _, result := range reply.Results {
 		if result == nil {
 			return 0, errors.New("invalid detector reply: missing frame result")
 		}
 		frame, exists := pending[result.FrameId]
-		if !exists {
+		if !exists || seen[result.FrameId] {
 			return 0, fmt.Errorf("invalid detector reply: unexpected or duplicate frame ID %d", result.FrameId)
 		}
-		delete(pending, result.FrameId)
+		seen[result.FrameId] = true
 		for _, detection := range result.Detections {
 			if !validDetectionForFrame(detection, frame) {
 				return 0, fmt.Errorf("invalid detector reply: invalid detection for frame %d", result.FrameId)
@@ -192,8 +220,8 @@ func countDetections(reply *pb.BatchReply, pending map[uint64]*pb.Frame) (int, e
 		}
 		count += len(result.Detections)
 	}
-	if len(pending) > 0 {
-		return 0, fmt.Errorf("invalid detector reply: missing results for %d frame(s)", len(pending))
+	if missing := len(pending) - len(seen); missing > 0 {
+		return 0, fmt.Errorf("invalid detector reply: missing results for %d frame(s)", missing)
 	}
 	return count, nil
 }

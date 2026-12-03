@@ -5,7 +5,7 @@ import (
 	"math"
 	"time"
 
-	pb "example.com/robot-scheduler/gen/perception/v1"
+	pb "github.com/voixy25/robot-scheduler/gen/perception/v1"
 )
 
 const oldestFrameInterval = 8
@@ -15,6 +15,8 @@ type pendingFrame struct {
 	submittedAt time.Time
 	motion      float64
 	sequence    uint64
+	protected   bool
+	urgent      bool
 	indices     [2]int
 	previous    *pendingFrame
 	next        *pendingFrame
@@ -38,6 +40,12 @@ func (h *frameHeap) Less(i, j int) bool {
 	left, right := h.frames[i], h.frames[j]
 	if h.order == lowestFirst {
 		left, right = right, left
+	}
+	if left.urgent != right.urgent {
+		return left.urgent
+	}
+	if left.protected != right.protected {
+		return left.protected
 	}
 	if left.motion == right.motion {
 		return left.sequence < right.sequence
@@ -96,7 +104,7 @@ func (q *pendingQueue) push(frame *pendingFrame) {
 func (q *pendingQueue) pop() *pendingFrame {
 	frame := q.highest.frames[0]
 	q.served++
-	if q.served == oldestFrameInterval {
+	if q.served >= oldestFrameInterval && !frame.urgent {
 		frame = q.oldest
 		q.served = 0
 	}

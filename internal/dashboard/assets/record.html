@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Phone Recorder</title>
+<link rel="stylesheet" href="/assets/dashboard.css">
+<script src="/assets/record.js" defer></script>
+</head><body class="record">
+<header><div class="wrap"><span class="mark" aria-hidden="true"></span><h1>Phone Recorder</h1><a href="/">Dashboard</a></div></header>
+<main class="wrap single">
+<section class="recorder" aria-labelledby="rec-title">
+<h2 id="rec-title">Record footage for YOLO</h2>
+<p class="lede">Walk, drive or carry the phone the way a robot would move. The clip is uploaded to this computer, then replayed through the scheduler so you can see which frames it keeps, which it sheds and what YOLO detects.</p>
+{{if not .UploadsEnabled}}<p class="warn">Uploads are disabled on this server. Restart with <code>--uploads DIR</code>.</p>{{end}}
+<div class="monitor preview"><video playsinline muted autoplay hidden></video><p data-placeholder>Camera preview appears here.</p></div>
+<div class="rec-tools" data-live hidden>
+<button type="button" data-action="start">Start camera</button>
+<button type="button" data-action="record" disabled>Record</button>
+<button type="button" data-action="stop" disabled>Stop</button>
+<span data-timer aria-live="off">0:00</span></div>
+<label class="picker">Or use the phone's camera app
+<input type="file" accept="video/*" capture="environment" data-file {{if not .UploadsEnabled}}disabled{{end}}></label>
+<p class="hint" data-hint>Live preview needs HTTPS: restart the server with <code>--web-tls</code> and open the https:// address. Over plain HTTP, the button above opens the phone's camera app instead.</p>
+<button type="button" data-action="upload" disabled>Upload for inference</button>
+<progress max="100" value="0" hidden></progress>
+<output aria-live="polite" data-status></output>
+<pre data-command hidden></pre>
+<form method="post" action="/runs" data-run hidden><input type="hidden" name="file"><button type="submit">Run YOLO on this clip</button></form>
+</section>
+{{template "about"}}
+</main></body></html>

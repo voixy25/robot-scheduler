@@ -1,7 +1,43 @@
-.venv*/
-.tools/
-__pycache__/
-*.pyc
-*.pt
+# Build output
+/bin/
+/dist/
+/build/
+*.exe
+*.test
+*.out
+coverage.*
 .coverage
+htmlcov/
+
+# Local toolchains, model weights and caches
+.tools/
+*.pt
+.impeccable/
 .remember/
+
+# Recorded sessions and phone uploads (large, user data)
+/session*/
+*.rsf
+/uploads/
+cmd/robot-scheduler/uploads/
+
+# Python
+.venv*/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+*.swp
+.idea/
+.vscode/
+
+# Secrets
+.env
+.env.*
+!.env.example

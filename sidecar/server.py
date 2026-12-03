@@ -7,16 +7,20 @@ from pathlib import Path
 import signal
 import tempfile
 import threading
+import time
 
 import grpc
 
 from sidecar import perception_pb2 as pb, perception_pb2_grpc as rpc
+from sidecar.telemetry import hardware_metadata
 
 MAX_FRAMES = 32
 MAX_DIMENSION = 256
 MAX_MESSAGE_BYTES = 4 * 1024 * 1024
 MAX_SLOTS = 64
 MODEL_LOCK_POLL_SECONDS = 0.01
+DEFAULT_GRACE_SECONDS = 5.0
+SIGNAL_POLL_SECONDS = 0.1
 BRIGHT_PIXELS = bytes(int(value >= 200) for value in range(256))
 
 
@@ -162,6 +166,7 @@ class DetectorService(rpc.DetectorServicer):
             context.abort(grpc.StatusCode.INVALID_ARGUMENT, str(exc))
 
         wait_for_delay(context, self._delay_s)
+        started = time.monotonic()
         try:
             results = list(self._detector.detect(request.frames, context))
         except Exception:
@@ -169,6 +174,10 @@ class DetectorService(rpc.DetectorServicer):
             logging.exception("inference failed")
             context.abort(grpc.StatusCode.INTERNAL, "inference failed")
         ensure_active(context)
+        duration = time.monotonic() - started
+        context.set_trailing_metadata(
+            [("inference-duration-seconds", str(duration)), *hardware_metadata()]
+        )
         return pb.BatchReply(results=results)
 
 
@@ -188,6 +197,37 @@ def start_server(listen, detector, *, delay_s=0, slots=1):
         raise RuntimeError(f"cannot bind to {listen}")
     server.start()
     return server, port
+
+
+class GracefulShutdown:
+    """Signal handler: the first SIGINT/SIGTERM stops new RPCs and lets in-flight
+    ones finish for up to grace_s seconds; a second signal cancels them at once.
+
+    The handler runs on the main thread between bytecodes, so it only counts
+    signals. Taking locks there (logging, Event.set, server.stop) can deadlock
+    against the code it interrupted; the main thread does that work instead.
+    """
+
+    def __init__(self, server, grace_s):
+        self._server = server
+        self._grace_s = grace_s
+        self._signals = 0
+
+    def handle(self, _signum, _frame):
+        self._signals += 1
+
+    def wait_and_stop(self):
+        while not self._signals:
+            time.sleep(SIGNAL_POLL_SECONDS)
+        logging.info("draining in-flight RPCs for up to %.1fs", self._grace_s)
+        stopped = self._server.stop(self._grace_s)
+        forced = False
+        while not stopped.wait(SIGNAL_POLL_SECONDS):
+            if self._signals > 1 and not forced:
+                logging.warning("second signal: cancelling in-flight RPCs")
+                self._server.stop(None)
+                forced = True
+        logging.info("detector stopped")
 
 
 def write_ready_file(path, port):
@@ -210,9 +250,18 @@ def main(argv=None):
     parser.add_argument("--ready-file", type=Path)
     parser.add_argument("--delay-ms", type=int, default=0)
     parser.add_argument("--slots", type=int, default=1)
+    parser.add_argument(
+        "--grace-s", type=float, default=DEFAULT_GRACE_SECONDS,
+        help="seconds in-flight RPCs may finish after SIGINT/SIGTERM",
+    )
     args = parser.parse_args(argv)
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
+    )
     if args.delay_ms < 0:
         parser.error("--delay-ms must be nonnegative")
+    if not args.grace_s >= 0:
+        parser.error("--grace-s must be nonnegative")
     if not 1 <= args.slots <= MAX_SLOTS:
         parser.error(f"--slots must be 1 to {MAX_SLOTS}")
     if (args.backend == "yolov8") != (args.weights is not None):
@@ -228,18 +277,14 @@ def main(argv=None):
     except Exception as exc:
         parser.exit(2, f"Could not start {args.backend} detector: {exc}\n")
 
-    stopped = threading.Event()
-
-    def stop_on_signal(_signal, _frame):
-        stopped.set()
-
+    shutdown = GracefulShutdown(server, args.grace_s)
     try:
-        signal.signal(signal.SIGINT, stop_on_signal)
-        signal.signal(signal.SIGTERM, stop_on_signal)
+        signal.signal(signal.SIGINT, shutdown.handle)
+        signal.signal(signal.SIGTERM, shutdown.handle)
         if args.ready_file:
             write_ready_file(args.ready_file, port)
         print(f"Detector ready on port {port} (backend={args.backend})", flush=True)
-        stopped.wait()
+        shutdown.wait_and_stop()
     except OSError as exc:
         parser.exit(2, f"Could not publish readiness: {exc}\n")
     finally:

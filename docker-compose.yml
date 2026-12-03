@@ -1,0 +1,76 @@
+# Full stack: YOLO sidecar + Go scheduler with dashboard and Prometheus metrics.
+#   docker compose up --build
+#   Dashboard  http://localhost:8080        Phone recorder  http://<host-ip>:8080/record
+#   Metrics    http://localhost:9100/metrics
+# The sidecar is reachable only on the compose network.
+name: robot-scheduler
+
+services:
+  sidecar:
+    build:
+      context: .
+      target: sidecar
+    image: robot-scheduler-sidecar:local
+    init: true
+    healthcheck:
+      # The port opens only after the model has loaded.
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('127.0.0.1', 50051), 2).close()"]
+      interval: 5s
+      timeout: 3s
+      retries: 3
+      start_period: 60s
+    # Longer than the sidecar's --grace-s 10 so in-flight RPCs can drain.
+    stop_grace_period: 15s
+    restart: unless-stopped
+
+  scheduler:
+    build:
+      context: .
+      target: scheduler
+    image: robot-scheduler:local
+    init: true
+    depends_on:
+      sidecar:
+        condition: service_healthy
+    # Override host ports with DASHBOARD_PORT / METRICS_PORT if 8080 or 9100 are taken.
+    ports:
+      - "${DASHBOARD_PORT:-8080}:8080"
+      - "127.0.0.1:${METRICS_PORT:-9100}:9100"
+    volumes:
+      - uploads:/data/uploads
+    # Longer than the scheduler's 15 s shutdown grace.
+    stop_grace_period: 20s
+    restart: unless-stopped
+
+  evaluator:
+    build:
+      context: .
+      target: evaluator
+    image: robot-scheduler-evaluator:local
+    init: true
+    depends_on:
+      sidecar:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${EVAL_METRICS_PORT:-9101}:9100"
+    volumes:
+      - .:/data
+    command:
+      [
+        "/usr/local/bin/robot-eval",
+        "--input",
+        "/data/recording.rsf",
+        "--detector",
+        "sidecar:50051",
+        "--artificial-delay-ms",
+        "150",
+        "--output",
+        "/data/evaluation/results",
+        "--metrics",
+        "0.0.0.0:9100",
+        "--inference-limit",
+        "10ms",
+      ]
+
+volumes:
+  uploads:
