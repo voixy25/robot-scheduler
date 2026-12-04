@@ -8,7 +8,7 @@
 
 ![Robot Scheduler dashboard](docs/dashboard.gif)
 
-*Dashboard recording pending.*
+*YOLOv8n in Docker on OpenCV's `vtest.avi` pedestrian sample, edited to add two still stretches, played at 2× speed. With motion threshold 0.4, the scheduler sheds still frames but admits one per second. Of 390 frames, 289 completed and 101 were shed for low motion. The one-second drop interval forced 10 still frames through.*
 
 A Go perception scheduler batches camera and IMU frames for a Python YOLOv8n service. When inference falls behind, the scheduler sheds low-motion frames and keeps the camera running.
 
@@ -38,24 +38,9 @@ docker compose up --build
 
 Go owns capture, queueing, and dispatch. An idle worker takes a batch and calls the Python detector over gRPC. The reply carries frame IDs so the dashboard can match boxes to images even when workers finish out of order.
 
-```mermaid
-flowchart LR
-    subgraph Go["Go process"]
-        S["Synthetic / live / replay"] -->|raw sample| R0["Optional session recorder"]
-        S -->|frame + motion score| Q["Bounded priority queue"]
-        Q -->|priority or oldest| D["Batch dispatcher"]
-        D -->|batch to idle worker| W["Fixed worker pool"]
-        W --> C["Shared gRPC channel"]
-    end
-    subgraph Python["Python process"]
-        R["Detector.Infer"] --> M["YOLOv8n CPU or bright-pixel detector"]
-    end
-    C -->|Protobuf batch| R
-    M -->|frame IDs and boxes| C
-    C --> V["Validate results, annotate dashboard and report"]
-```
+![Robot Scheduler architecture: sources, admission, priority queue, batch dispatcher, worker pool and gRPC client in Go; Detector.Infer with YOLOv8n in Python; dashboard, Prometheus, JSON report and robot-eval as outputs](docs/architecture.svg)
 
-[gRPC protocol and frame format](docs/PROTOCOL.md) · [Architecture SVG placeholder](docs/architecture.svg)
+[gRPC protocol and frame format](docs/PROTOCOL.md)
 
 ## Benchmarks
 
