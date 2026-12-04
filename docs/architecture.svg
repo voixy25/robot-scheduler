@@ -1,1 +1,146 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" viewBox="0 0 1 1"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600" role="img" aria-labelledby="title desc">
+  <title id="title">Robot Scheduler architecture</title>
+  <desc id="desc">A Go process captures camera and IMU frames, scores motion, queues frames in a bounded priority queue, batches them and sends them over gRPC to a Python YOLOv8n detector. Results flow back to the dashboard, Prometheus metrics and the JSON report.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#8a8f98"/>
+    </marker>
+    <marker id="arrow-hot" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#d4e157"/>
+    </marker>
+    <marker id="arrow-shed" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0 0 L10 5 L0 10 z" fill="#ffa726"/>
+    </marker>
+    <style>
+      text { font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif; fill: #e8e9eb; }
+      .h { font-size: 15px; font-weight: 600; }
+      .s { font-size: 12px; fill: #a3a8b0; }
+      .m { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 11.5px; fill: #c9ccd1; }
+      .lbl { font-size: 11.5px; fill: #a3a8b0; }
+      .warn { font-size: 11.5px; fill: #ffb74d; }
+      .zone { font-size: 13px; font-weight: 600; letter-spacing: 0.04em; fill: #8a8f98; }
+      .box { fill: #1a1c1f; stroke: #34373c; stroke-width: 1.2; }
+      .key { fill: #1f2318; stroke: #9ccc65; stroke-width: 1.4; }
+      .py { fill: #1a1f26; stroke: #5c8fc9; stroke-width: 1.4; }
+      .out { fill: #1a1c1f; stroke: #4a4e55; stroke-width: 1.2; stroke-dasharray: 4 3; }
+      .edge { stroke: #8a8f98; stroke-width: 1.6; fill: none; marker-end: url(#arrow); }
+      .hot { stroke: #d4e157; stroke-width: 2; fill: none; marker-end: url(#arrow-hot); }
+      .shed { stroke: #ffa726; stroke-width: 1.6; fill: none; stroke-dasharray: 5 4; marker-end: url(#arrow-shed); }
+    </style>
+  </defs>
+
+  <rect width="1200" height="600" fill="#0f1012"/>
+
+  <!-- Go process -->
+  <rect x="20" y="20" width="820" height="400" rx="14" fill="#131417" stroke="#2a2d31"/>
+  <text x="40" y="48" class="zone">GO PROCESS · robot-scheduler</text>
+
+  <rect x="40" y="70" width="190" height="120" rx="10" class="box"/>
+  <text x="56" y="96" class="h">Sources</text>
+  <text x="56" y="120" class="s">synthetic generator</text>
+  <text x="56" y="138" class="s">live webcam, MJPEG or file</text>
+  <text x="56" y="156" class="s">replay of a recorded session</text>
+  <text x="56" y="176" class="s">camera frames + IMU</text>
+
+  <rect x="40" y="230" width="190" height="70" rx="10" class="out"/>
+  <text x="56" y="256" class="h">Session recorder</text>
+  <text x="56" y="278" class="s">optional --record</text>
+
+  <rect x="270" y="70" width="170" height="120" rx="10" class="box"/>
+  <text x="286" y="96" class="h">Admission</text>
+  <text x="286" y="120" class="s">visual motion score</text>
+  <text x="286" y="138" class="s">motion threshold gate</text>
+  <text x="286" y="156" class="s">max drop interval</text>
+  <text x="286" y="176" class="s">raised under backpressure</text>
+
+  <rect x="480" y="70" width="170" height="120" rx="10" class="key"/>
+  <text x="496" y="96" class="h">Priority queue</text>
+  <text x="496" y="120" class="s">bounded, 2 indexed heaps</text>
+  <text x="496" y="138" class="s">+ age-ordered list</text>
+  <text x="496" y="156" class="s">O(1) strongest / weakest</text>
+  <text x="496" y="176" class="s">oldest every 8th dequeue</text>
+
+  <rect x="480" y="230" width="170" height="110" rx="10" class="box"/>
+  <text x="496" y="256" class="h">Batch dispatcher</text>
+  <text x="496" y="280" class="s">batch-wait coalescing</text>
+  <text x="496" y="298" class="s">yaw rate sets batch size</text>
+  <text x="496" y="316" class="s">fast turn: single frames</text>
+
+  <rect x="680" y="70" width="140" height="120" rx="10" class="box"/>
+  <text x="696" y="96" class="h">Worker pool</text>
+  <text x="696" y="120" class="s">fixed size</text>
+  <text x="696" y="138" class="s">idle worker takes</text>
+  <text x="696" y="156" class="s">the next batch</text>
+
+  <rect x="680" y="230" width="140" height="110" rx="10" class="box"/>
+  <text x="696" y="256" class="h">gRPC client</text>
+  <text x="696" y="280" class="s">shared channel</text>
+  <text x="696" y="298" class="s">deadline per attempt</text>
+  <text x="696" y="316" class="s">bounded retries</text>
+
+  <!-- Shed path -->
+  <rect x="270" y="252" width="170" height="60" rx="10" fill="#241c12" stroke="#ffa726" stroke-width="1.2"/>
+  <text x="286" y="276" class="warn">Shed: low motion or</text>
+  <text x="286" y="294" class="warn">displaced by stronger frame</text>
+
+  <rect x="40" y="350" width="780" height="54" rx="10" class="box"/>
+  <text x="56" y="373" class="h">Run state recorder</text>
+  <text x="56" y="393" class="s">telemetry · IMU · per-label totals · errors · 1 s time series · submitted = completed + failed + dropped</text>
+
+  <!-- Python process -->
+  <rect x="880" y="20" width="300" height="400" rx="14" fill="#121519" stroke="#2a3340"/>
+  <text x="900" y="48" class="zone">PYTHON PROCESS · sidecar</text>
+  <rect x="900" y="70" width="260" height="120" rx="10" class="box"/>
+  <text x="916" y="96" class="h">Protobuf contract</text>
+  <text x="916" y="120" class="s">request: frame batch with IMU</text>
+  <text x="916" y="138" class="s">reply: frame IDs + boxes</text>
+  <text x="916" y="156" class="s">out-of-order replies are</text>
+  <text x="916" y="174" class="s">matched by frame ID</text>
+  <rect x="900" y="230" width="260" height="110" rx="10" class="py"/>
+  <text x="916" y="256" class="h">Detector.Infer</text>
+  <text x="916" y="280" class="s">YOLOv8n on CPU</text>
+  <text x="916" y="298" class="s">or deterministic simulate backend</text>
+  <text x="916" y="316" class="s">bounded concurrency slots</text>
+
+  <!-- Outputs -->
+  <text x="40" y="462" class="zone">OUTPUTS</text>
+  <rect x="40" y="478" width="350" height="100" rx="10" class="box"/>
+  <text x="56" y="504" class="h">Dashboard  :8080</text>
+  <text x="56" y="528" class="s">HTMX page · live MJPEG with boxes · SSE stats</text>
+  <text x="56" y="546" class="s">session playback · trends · phone uploads</text>
+  <text x="56" y="564" class="m">/api/v1/{status,stats,timeseries,events}</text>
+
+  <rect x="420" y="478" width="230" height="100" rx="10" class="box"/>
+  <text x="436" y="504" class="h">Prometheus</text>
+  <text x="436" y="528" class="m">GET /metrics</text>
+  <text x="436" y="546" class="s">latency, batch size, outcomes</text>
+
+  <rect x="680" y="478" width="230" height="100" rx="10" class="box"/>
+  <text x="696" y="504" class="h">JSON report</text>
+  <text x="696" y="528" class="s">final accounting per run</text>
+  <text x="696" y="546" class="s">every frame accounted for</text>
+
+  <rect x="940" y="478" width="240" height="100" rx="10" class="box"/>
+  <text x="956" y="504" class="h">robot-eval</text>
+  <text x="956" y="528" class="s">FIFO vs adaptive IoU</text>
+  <text x="956" y="546" class="m">evaluation/results.{csv,svg}</text>
+
+  <!-- Edges -->
+  <path class="edge" d="M135 190 V230"/>
+  <path class="hot" d="M230 130 H270"/>
+  <path class="hot" d="M440 130 H480"/>
+  <path class="shed" d="M355 190 V252"/>
+  <path class="shed" d="M480 170 H460 V282 H440"/>
+  <path class="hot" d="M565 190 V230"/>
+  <path class="hot" d="M650 285 H665 V130 H680"/>
+  <path class="hot" d="M750 190 V230"/>
+  <path class="hot" d="M820 270 H900"/>
+  <text x="836" y="262" class="lbl">batch</text>
+  <path class="edge" d="M900 310 H820"/>
+  <text x="836" y="328" class="lbl">boxes</text>
+  <path class="edge" d="M1030 230 V190" marker-start="url(#arrow)"/>
+  <path class="edge" d="M750 340 V350"/>
+  <path class="edge" d="M215 404 V478"/>
+  <path class="edge" d="M535 404 V478"/>
+  <path class="edge" d="M795 404 V478"/>
+</svg>
